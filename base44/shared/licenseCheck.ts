@@ -9,6 +9,7 @@
  * Policy:
  *   - No License records configured -> licensing is not in use, allow.
  *   - Otherwise an active, unexpired License record must exist.
+ *   - A failed license read retries once, then denies (503): fail closed.
  *
  * Per-tenant coverage is intentionally not enforced here: an operator's license
  * commonly covers a set of tenants narrower than the console's tenant list, and
@@ -16,13 +17,30 @@
  */
 export async function assertLicense(base44: any): Promise<Response | null> {
   let licenses: any[] | null = null;
-  try {
-    licenses = await base44.asServiceRole.entities.License.list();
-  } catch {
-    // A license read failure must not take the console offline.
-    return null;
+  let readError: any = null;
+
+  // One retry, then fail closed. An unreadable license store must never
+  // authorize a privileged call — availability is not worth an open gate.
+  for (let attempt = 0; attempt < 2 && licenses === null; attempt++) {
+    try {
+      licenses = await base44.asServiceRole.entities.License.list();
+    } catch (e) {
+      readError = e;
+    }
   }
-  if (!Array.isArray(licenses) || licenses.length === 0) return null;
+
+  if (!Array.isArray(licenses)) {
+    console.error(
+      "[licenseCheck] license lookup failed:",
+      readError?.message || "unexpected response",
+    );
+    return Response.json(
+      { error: "License check unavailable. Please retry in a moment." },
+      { status: 503 },
+    );
+  }
+
+  if (licenses.length === 0) return null;
 
   const today = new Date().toISOString().slice(0, 10);
   const hasValidLicense = licenses.some((l) => {

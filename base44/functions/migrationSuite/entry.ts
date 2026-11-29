@@ -326,13 +326,28 @@ function sharePointUrl(project) {
   return `https://${label}.sharepoint.com`;
 }
 
+// Escape a value for a PowerShell double-quoted string literal so a crafted
+// project field cannot break out of the string or evaluate an expression.
+function psString(value) {
+  return String(value ?? "")
+    .replace(/`/g, "``")
+    .replace(/"/g, '`"')
+    .replace(/\$/g, "`$");
+}
+
+// Escape a value placed inside a PowerShell block comment: a newline or a
+// closing #> would end the comment and let the rest of the value run as code.
+function psComment(value) {
+  return String(value ?? "").replace(/[\r\n]+/g, " ").replace(/#>/g, "# >");
+}
+
 function scriptDiscovery(project) {
   const source = project.source_endpoint || "https://sps2019.contoso.local";
   return [
     "<#",
     "  CloudCommand migration - discovery scan",
-    `  Project : ${project.name}`,
-    `  Source  : ${source}`,
+    `  Project : ${psComment(project.name)}`,
+    `  Source  : ${psComment(source)}`,
     "  Output  : CSV inventory consumed by the pre-migration scan in CloudCommand.",
     "  Sites   : when sharepoint-sites.csv is present (from cloudcommand-sharepoint-sites.ps1)",
     "            every site collection in that file is scanned, not just -SourceUrl.",
@@ -340,7 +355,7 @@ function scriptDiscovery(project) {
     "#>",
     "[CmdletBinding()]",
     "param(",
-    `  [string]$SourceUrl = "${source}",`,
+    `  [string]$SourceUrl = "${psString(source)}",`,
     '  [string]$SitesCsv = ".\\sharepoint-sites.csv",',
     '  [string]$OutputCsv = ".\\inventory-source.csv",',
     "  [int]$ThrottleMs = 250,",
@@ -414,8 +429,8 @@ function scriptSites(project) {
   return [
     "<#",
     "  CloudCommand migration - SharePoint site collection inventory",
-    `  Project : ${project.name}`,
-    `  Source  : ${source}`,
+    `  Project : ${psComment(project.name)}`,
+    `  Source  : ${psComment(source)}`,
     "  Output  : sharepoint-sites.csv - every site collection in the source tenant.",
     "  Next    : run cloudcommand-discover.ps1 -SitesCsv .\\sharepoint-sites.csv to",
     "            inventory every site in that list instead of a single URL.",
@@ -425,7 +440,7 @@ function scriptSites(project) {
     "#>",
     "[CmdletBinding()]",
     "param(",
-    `  [string]$SourceUrl = "${source}",`,
+    `  [string]$SourceUrl = "${psString(source)}",`,
     '  [string]$AdminUrl = "",',
     '  [string]$OutputCsv = ".\\sharepoint-sites.csv",',
     "  [switch]$IncludePersonal,",
@@ -497,17 +512,17 @@ function scriptMigration(project) {
   return [
     "<#",
     "  CloudCommand migration - copy run",
-    `  Project : ${project.name}`,
-    `  Target  : https://${target}`,
+    `  Project : ${psComment(project.name)}`,
+    `  Target  : https://${psComment(target)}`,
     `  Mode    : ${insane ? "Insane (Azure storage staging)" : "Standard (direct copy)"}`,
-    `  Workloads: ${project.workloads || "sharepoint"}`,
+    `  Workloads: ${psComment(project.workloads || "sharepoint")}`,
     "  Requires: PnP.PowerShell 2.x on both sides, app-only or interactive credentials.",
     "  Resume  : the progress CSV is rewritten after every item, so the run can be restarted.",
     "#>",
     "[CmdletBinding()]",
     "param(",
     '  [Parameter(Mandatory=$true)][string]$SourceUrl,',
-    `  [string]$TargetUrl = "https://${target}",`,
+    `  [string]$TargetUrl = "https://${psString(target)}",`,
     '  [string]$MappingCsv = ".\\inventory-source.csv",',
     '  [string]$ProgressCsv = ".\\progress.csv",',
     "  [int]$MaxVersions = 10,",
@@ -585,8 +600,8 @@ function scriptStaging(project) {
   return [
     "<#",
     "  CloudCommand migration - Insane mode staging run",
-    `  Project : ${project.name}`,
-    `  Staging : ${account} / ${container}`,
+    `  Project : ${psComment(project.name)}`,
+    `  Staging : ${psComment(account)} / ${psComment(container)}`,
     "",
     "  Two hops, no local workstation storage:",
     "    1. source  -> Azure blob container (SAS or azcopy login)",
@@ -599,9 +614,9 @@ function scriptStaging(project) {
     "[CmdletBinding()]",
     "param(",
     '  [Parameter(Mandatory=$true)][string]$SourceUrl,',
-    `  [string]$TargetUrl = "${sharePointUrl(project)}",`,
-    `  [string]$StorageAccount = "${account}",`,
-    `  [string]$Container = "${container}",`,
+    `  [string]$TargetUrl = "${psString(sharePointUrl(project))}",`,
+    `  [string]$StorageAccount = "${psString(account)}",`,
+    `  [string]$Container = "${psString(container)}",`,
     "  [Parameter(Mandatory=$true)][string]$SasToken,",
     '  [string]$InventoryCsv = ".\\inventory-source.csv"',
     ")",
@@ -664,10 +679,13 @@ export default async function (req) {
     const action = String(body.action || "");
     if (!action) return Response.json({ error: "action is required" }, { status: 400 });
 
+    // Read the project with the caller's own identity so entity RLS applies:
+    // only its creator or an app admin can reach it. The service role would
+    // bypass that and allow cross-user access by project_id alone.
     const project = body.project_id
-      ? await base44.asServiceRole.entities.MigrationProject
+      ? await base44.entities.MigrationProject
           .get(body.project_id)
-          .catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+          .catch((e) => (e.status === 404 || e.status === 403 ? null : Promise.reject(e)))
       : null;
     if (body.project_id && !project) {
       return Response.json({ error: "Project not found" }, { status: 404 });
