@@ -13,7 +13,7 @@ import {
   ChevronDown, ChevronRight, Menu, X, LogOut, Settings, Layers, Settings2, GitMerge,
   MonitorSmartphone, UserCheck, ShieldCheck, FileText, Lock, Globe, Terminal,
   AppWindow, ClipboardList, UserCog, MapPin, KeyRound, Rocket, Filter, ArrowRightLeft,
-  BarChart2, ShieldAlert, Smartphone, Server, Mail, MessageSquare, Database, Activity, Zap, GitBranch, Cpu, Bot, HeartPulse, Unlink, Search, Landmark, Boxes } from
+  BarChart2, ShieldAlert, Smartphone, Server, Mail, MessageSquare, Database, Activity, Zap, GitBranch, Cpu, Bot, HeartPulse, Unlink, Search, Landmark, Boxes, Sparkles } from
 "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -79,7 +79,8 @@ const navSections = [
   { group: "Deploy", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
   { group: "Deploy", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
   { group: "Migrate", name: "Adidy → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
-  { group: "Assist", name: "AI Assistant", icon: Bot, page: "IntuneAssistant" }]
+  { group: "Assist", name: "AI Assistant", icon: Bot, page: "IntuneAssistant" },
+  { group: "Assist", name: "Grok Console", icon: Sparkles, page: "GrokConsole" }]
 
 },
 {

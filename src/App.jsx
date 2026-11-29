@@ -18,6 +18,7 @@ import TenantMigration from './pages/TenantMigration';
 import OrganizationalProfile from './pages/OrganizationalProfile';
 import EnterpriseApplications from './pages/EnterpriseApplications';
 import DnsDomains from './pages/DnsDomains';
+import GrokConsole from './pages/GrokConsole';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { AnimatePresence, motion } from 'framer-motion';
 import React, { Suspense } from 'react';
@@ -84,6 +85,7 @@ const AnimatedRoutes = () => {
             <Route path="/OrganizationalProfile" element={<LayoutWrapper currentPageName="OrganizationalProfile"><OrganizationalProfile /></LayoutWrapper>} />
             <Route path="/EnterpriseApplications" element={<LayoutWrapper currentPageName="EnterpriseApplications"><EnterpriseApplications /></LayoutWrapper>} />
             <Route path="/DnsDomains" element={<LayoutWrapper currentPageName="DnsDomains"><DnsDomains /></LayoutWrapper>} />
+            <Route path="/GrokConsole" element={<LayoutWrapper currentPageName="GrokConsole"><GrokConsole /></LayoutWrapper>} />
             <Route path="/register" element={<ClientRegister />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>
