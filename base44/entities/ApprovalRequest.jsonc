@@ -123,7 +123,7 @@
           }
         },
         {
-          "data.requested_by": "{{user.email}}"
+          "data.approver_email": "{{user.email}}"
         }
       ]
     },
