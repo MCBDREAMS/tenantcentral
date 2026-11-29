@@ -269,9 +269,12 @@ Deno.serve(async (req) => {
           const mailNickname = upnLocal.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
 
           // Check if user already exists in target
+          // Escape the UPN as an OData string literal (single quote doubled) so a crafted
+          // local part cannot close the literal and rewrite the filter expression.
+          const odataUpn = targetUpn.replace(/'/g, "''");
           let existingUser = null;
           try {
-            const existing = await graphGet(tgtToken, `/users?$filter=userPrincipalName eq '${targetUpn}'&$select=id,userPrincipalName`);
+            const existing = await graphGet(tgtToken, `/users?$filter=userPrincipalName eq '${odataUpn}'&$select=id,userPrincipalName`);
             existingUser = (existing.value || [])[0] || null;
           } catch {}
 
