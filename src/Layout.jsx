@@ -13,7 +13,7 @@ import {
   ChevronDown, ChevronRight, Menu, X, LogOut, Settings, Layers, Settings2, GitMerge,
   MonitorSmartphone, UserCheck, ShieldCheck, FileText, Lock, Globe, Terminal,
   AppWindow, ClipboardList, UserCog, MapPin, KeyRound, Rocket, Filter, ArrowRightLeft,
-  BarChart2, ShieldAlert, Smartphone, Server, Mail, MessageSquare, Database, Activity, Zap, GitBranch, Cpu, Bot, HeartPulse, Unlink, Search, Landmark, Boxes, Sparkles } from
+  BarChart2, ShieldAlert, Smartphone, Server, Mail, MessageSquare, Database, Activity, Zap, GitBranch, Cpu, Bot, HeartPulse, Unlink, Search, Landmark, Boxes, Sparkles, CloudCog } from
 "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,14 @@ const navSections = [
   { name: "Tenants", icon: Building2, page: "Tenants" },
   { name: "Tenant Settings", icon: Settings, page: "TenantSettings" },
   { name: "Organizational Profile", icon: Landmark, page: "OrganizationalProfile" }]
+
+},
+{
+  label: "AI Assistants",
+  section: null,
+  items: [
+  { name: "Cloud Admin Copilot", icon: CloudCog, page: "CloudCopilot" },
+  { name: "Grok Console", icon: Sparkles, page: "GrokConsole" }]
 
 },
 {
@@ -79,8 +87,7 @@ const navSections = [
   { group: "Deploy", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
   { group: "Deploy", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
   { group: "Migrate", name: "Adidy → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
-  { group: "Assist", name: "AI Assistant", icon: Bot, page: "IntuneAssistant" },
-  { group: "Assist", name: "Grok Console", icon: Sparkles, page: "GrokConsole" }]
+  { group: "Assist", name: "AI Assistant", icon: Bot, page: "IntuneAssistant" }]
 
 },
 {
