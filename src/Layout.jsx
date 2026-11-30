@@ -32,18 +32,19 @@ const navSections = [
 
 },
 {
-  label: "AI Assistants",
+  label: "Migrations and AI Assistants",
   section: null,
   items: [
-  { name: "Cloud Admin Copilot", icon: CloudCog, page: "CloudCopilot" },
-  { name: "Grok Console", icon: Sparkles, page: "GrokConsole" }]
-
-},
-{
-  label: "Migration",
-  section: null,
-  items: [
-  { name: "Tenant-to-Tenant Migration", icon: GitMerge, page: "TenantMigration" }]
+  { group: "Assistants", name: "Cloud Admin Copilot", icon: CloudCog, page: "CloudCopilot" },
+  { group: "Assistants", name: "Grok Console", icon: Sparkles, page: "GrokConsole" },
+  { group: "Assistants", name: "Intune AI Assistant", icon: Bot, page: "IntuneAssistant" },
+  { group: "Migration", name: "Tenant-to-Tenant Migration", icon: GitMerge, page: "TenantMigration" },
+  { group: "Migration", name: "AD → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
+  { group: "Migration", name: "GoDaddy Defederation", icon: Unlink, page: "GoDaddyDefederation" },
+  { group: "Deployment & Automation", name: "Deployment Plans", icon: GitBranch, page: "DeploymentPlans" },
+  { group: "Deployment & Automation", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
+  { group: "Deployment & Automation", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
+  { group: "Deployment & Automation", name: "Workflow Engine", icon: Zap, page: "WorkflowEngine" }]
 
 },
 {
@@ -60,7 +61,7 @@ const navSections = [
   { group: "Protection", name: "MFA & Auth Methods", icon: KeyRound, page: "EntraAuthMethods" },
   { group: "Protection", name: "Named Locations", icon: MapPin, page: "EntraNamedLocations" },
   { group: "Protection", name: "Directory Roles", icon: ShieldAlert, page: "EntraRoles" },
-  { group: "Monitoring", name: "Compliance", icon: ShieldCheck, page: "EntraCompliance" },
+  { group: "Protection", name: "Compliance", icon: ShieldCheck, page: "EntraCompliance" },
   { group: "Hybrid Management", name: "Hybrid Setup Analyzer", icon: GitMerge, page: "HybridSetupAnalyzer" },
   { group: "Hybrid Management", name: "AD → Entra ID Migration", icon: GitMerge, page: "AdUserMigration" }]
 
@@ -82,31 +83,7 @@ const navSections = [
   { group: "Reports", name: "Reports", icon: BarChart2, page: "IntuneReports" },
   { group: "Reports", name: "Sophos Report", icon: ShieldCheck, page: "SophosReport" },
   { group: "Reports", name: "Threat Insights", icon: ShieldAlert, page: "ThreatInsights" },
-  { group: "Reports", name: "Filters", icon: Filter, page: "IntuneFilters" },
-  { group: "Deploy", name: "Deployment Plans", icon: GitBranch, page: "DeploymentPlans" },
-  { group: "Deploy", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
-  { group: "Deploy", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
-  { group: "Migrate", name: "Adidy → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
-  { group: "Assist", name: "AI Assistant", icon: Bot, page: "IntuneAssistant" }]
-
-},
-{
-  label: "Security (Defender)",
-  section: null,
-  items: [
-  { name: "Tenant Analyser", icon: ShieldCheck, page: "TenantAnalyzer" },
-  { name: "Compliance Reporting", icon: BarChart2, page: "ComplianceReporting" },
-  { name: "Workflow Engine", icon: Zap, page: "WorkflowEngine" },
-  { name: "GoDaddy Defederation", icon: Unlink, page: "GoDaddyDefederation" }]
-
-},
-{
-  label: "Infrastructure",
-  section: null,
-  items: [
-  { name: "MDM Solutions", icon: Layers, page: "MdmSolutions" },
-  { name: "On-Prem Sync", icon: Server, page: "OnPremSync" },
-  { name: "Network Map", icon: Globe, page: "NetworkMap" }]
+  { group: "Reports", name: "Filters", icon: Filter, page: "IntuneFilters" }]
 
 },
 {
@@ -118,6 +95,23 @@ const navSections = [
   { name: "SharePoint", icon: Globe, page: "PortalSharePoint" },
   { name: "Defender Alerts", icon: Shield, page: "PortalDefender" },
   { name: "Service Health", icon: Server, page: "PortalServiceHealth" }]
+
+},
+{
+  label: "Reporting",
+  section: null,
+  items: [
+  { name: "Tenant Analyser", icon: ShieldCheck, page: "TenantAnalyzer" },
+  { name: "Compliance Reporting", icon: BarChart2, page: "ComplianceReporting" }]
+
+},
+{
+  label: "Infrastructure",
+  section: null,
+  items: [
+  { name: "MDM Solutions", icon: Layers, page: "MdmSolutions" },
+  { name: "On-Prem Sync", icon: Server, page: "OnPremSync" },
+  { name: "Network Map", icon: Globe, page: "NetworkMap" }]
 
 },
 {
