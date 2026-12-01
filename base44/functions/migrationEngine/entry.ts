@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { authorizeAdminAction, authorizePlatformAdmin } from '../../shared/rbacCheck.ts';
 import { getAccessToken, getTenantCreds, graphGet, graphGetAll, graphPost, graphPut, graphGetBytes } from '../../shared/graphClient.ts';
 import { getJson, putJson } from '../../shared/largePayload.ts';
 
@@ -388,11 +388,18 @@ function itemLabel(item) {
   return String(item.kind || 'item');
 }
 
+// A batch sourced from an on-premises AD agent scan has no source tenant to scope against,
+// so it is platform-admin only. Cloud batches keep the source/target tenant-pair gate.
+async function authorizeBatch(base44, user, batch) {
+  if (batch.source_kind === 'onprem') return await authorizePlatformAdmin(base44, user);
+  return await authorizeAdminAction(base44, user, [batch.source_azure_tenant_id, batch.target_azure_tenant_id]);
+}
+
 // ── Batch execution (chunked, time-bounded, incremental) ────────────────────
 async function runBatch(base44, user, body) {
   const batch = await base44.entities.MigrationBatch.get(body.batch_id);
   if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
-  const denied = await authorizeAdminAction(base44, user, [batch.source_azure_tenant_id, batch.target_azure_tenant_id]);
+  const denied = await authorizeBatch(base44, user, batch);
   if (denied) return denied;
   const inputs = await loadBatchInputs(base44, batch);
   const selection = inputs.selection;
@@ -510,7 +517,7 @@ const ROW_CAP = 500;
 async function batchStatus(base44, user, body) {
   const batch = await base44.entities.MigrationBatch.get(body.batch_id);
   if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
-  const denied = await authorizeAdminAction(base44, user, [batch.source_azure_tenant_id, batch.target_azure_tenant_id]);
+  const denied = await authorizeBatch(base44, user, batch);
   if (denied) return denied;
   const inputs = await loadBatchInputs(base44, batch);
   const selection = inputs.selection || [];
@@ -567,7 +574,7 @@ async function batchStatus(base44, user, body) {
 async function dryRun(base44, user, body) {
   const batch = await base44.entities.MigrationBatch.get(body.batch_id);
   if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
-  const denied = await authorizeAdminAction(base44, user, [batch.source_azure_tenant_id, batch.target_azure_tenant_id]);
+  const denied = await authorizeBatch(base44, user, batch);
   if (denied) return denied;
   const inputs = await loadBatchInputs(base44, batch);
   const selection = inputs.selection;
@@ -729,7 +736,8 @@ export default async function(req) {
     // The on-prem agent posts its AD scans to adAgentReceiver. These two actions surface them in
     // the shape the migration wizard needs, without shipping every scan's raw user payload.
     if (action === 'onprem_scans') {
-      const denied = await authorizeAdminAction(base44, user, []);
+      // Agent scans carry no owning tenant, so they cannot be tenant-scoped — platform admins only.
+      const denied = await authorizePlatformAdmin(base44, user);
       if (denied) return denied;
       const scans = await base44.asServiceRole.entities.AdAgentScan.list('-scan_time', 20);
       return Response.json({
@@ -742,7 +750,8 @@ export default async function(req) {
     }
 
     if (action === 'onprem_users') {
-      const denied = await authorizeAdminAction(base44, user, []);
+      // The raw AD user dump has no owning tenant to scope against — platform admins only.
+      const denied = await authorizePlatformAdmin(base44, user);
       if (denied) return denied;
       const { scan_id } = body;
       if (!scan_id) return Response.json({ error: 'scan_id is required' }, { status: 400 });
@@ -787,7 +796,11 @@ export default async function(req) {
       const onprem = body.source_kind === 'onprem';
       if (!validateGuid(target_azure_tenant_id)) return Response.json({ error: 'Invalid target tenant id' }, { status: 400 });
       if (!onprem && !validateGuid(source_azure_tenant_id)) return Response.json({ error: 'Invalid source tenant id' }, { status: 400 });
-      const denied = await authorizeAdminAction(base44, user, [onprem ? null : source_azure_tenant_id, target_azure_tenant_id]);
+      // An on-prem batch is built from an unscoped agent scan, so only platform admins may
+      // create one; a cloud batch is gated on its source/target tenant pair.
+      const denied = onprem
+        ? await authorizePlatformAdmin(base44, user)
+        : await authorizeAdminAction(base44, user, [source_azure_tenant_id, target_azure_tenant_id]);
       if (denied) return denied;
       // The inputs (selection, mappings, rules, settings) are far too large for a record
       // field, so they are written to private file storage and referenced by uri.
@@ -855,7 +868,7 @@ export default async function(req) {
       if (!body.batch_id) return Response.json({ error: 'batch_id is required' }, { status: 400 });
       const batch = await base44.entities.MigrationBatch.get(body.batch_id).catch(() => null);
       if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
-      const denied = await authorizeAdminAction(base44, user, [batch.source_azure_tenant_id, batch.target_azure_tenant_id]);
+      const denied = await authorizeBatch(base44, user, batch);
       if (denied) return denied;
       const patch = action === 'reset' ? { cursor: 0, status: 'running' } : { status: 'paused' };
       await base44.entities.MigrationBatch.update(batch.id, patch);

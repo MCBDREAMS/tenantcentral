@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
-import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { authorizePlatformAdmin } from '../../shared/rbacCheck.ts';
 
 // Shared secret to authenticate incoming agent payloads
 // The agent includes this in the Authorization header: Bearer <AGENT_SECRET>
@@ -86,8 +86,8 @@ Deno.serve(async (req) => {
     if (action === "list_scans") {
       const user = await base44.auth.me();
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      // AD scan dumps are sensitive — require an admin/privileged role
-      const denied = await authorizeAdminAction(base44, user, []);
+      // A scan carries no owning tenant, so it cannot be tenant-scoped — platform admins only.
+      const denied = await authorizePlatformAdmin(base44, user);
       if (denied) return denied;
       const scans = await base44.asServiceRole.entities.AdAgentScan.list("-scan_time", 20);
       return Response.json({ success: true, scans });
@@ -97,8 +97,9 @@ Deno.serve(async (req) => {
     if (action === "get_scan_users") {
       const user = await base44.auth.me();
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      // AD user payloads are sensitive — require an admin/privileged role
-      const denied = await authorizeAdminAction(base44, user, []);
+      // The user payload is a full AD dump with no owning tenant to scope against —
+      // platform admins only.
+      const denied = await authorizePlatformAdmin(base44, user);
       if (denied) return denied;
       const { scan_id } = body;
       const scans = await base44.asServiceRole.entities.AdAgentScan.filter({ id: scan_id });

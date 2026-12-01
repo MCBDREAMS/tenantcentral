@@ -6,6 +6,11 @@ const MAX_MESSAGES = 40;
 const MAX_CHARS = 24000;
 const ROLES = ['user', 'assistant', 'system'];
 
+// Per-user daily budget for the app-owned xAI key. Without a cap a signed-in user
+// could loop this function and run up an unbounded third-party bill.
+const MAX_CALLS_PER_DAY = 80;
+const MAX_CHARS_PER_DAY = 500000;
+
 // Talks to the xAI Grok API (OpenAI-compatible chat completions) on behalf of a
 // signed-in app user. Bounded input, single fixed upstream host, key server-side.
 export default async function (req) {
@@ -36,6 +41,41 @@ export default async function (req) {
       typeof body.model === 'string' && /^grok-[a-z0-9.\-]{1,40}$/i.test(body.model)
         ? body.model
         : DEFAULT_MODEL;
+
+    // ── Per-user daily budget ────────────────────────────────────────────────
+    // Counted per UTC day on the caller's own usage record, before any paid call.
+    const day = new Date().toISOString().slice(0, 10);
+    const callChars = messages.reduce((n, m) => n + m.content.length, 0);
+    const usageRows = await base44.asServiceRole.entities.AiUsage.filter({
+      user_email: user.email,
+      day,
+    });
+    const usage = usageRows[0];
+    if (
+      usage &&
+      ((usage.calls || 0) >= MAX_CALLS_PER_DAY ||
+        (usage.chars || 0) + callChars > MAX_CHARS_PER_DAY)
+    ) {
+      return Response.json(
+        {
+          error: `Daily Grok limit reached (${MAX_CALLS_PER_DAY} requests / ${MAX_CHARS_PER_DAY.toLocaleString()} characters). The budget resets at 00:00 UTC.`,
+        },
+        { status: 429 }
+      );
+    }
+    if (usage) {
+      await base44.asServiceRole.entities.AiUsage.update(usage.id, {
+        calls: (usage.calls || 0) + 1,
+        chars: (usage.chars || 0) + callChars,
+      });
+    } else {
+      await base44.asServiceRole.entities.AiUsage.create({
+        user_email: user.email,
+        day,
+        calls: 1,
+        chars: callChars,
+      });
+    }
 
     const apiKey = secrets.get('XAI_API_KEY');
     if (!apiKey) {

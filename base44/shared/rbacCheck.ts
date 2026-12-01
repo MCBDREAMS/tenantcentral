@@ -82,3 +82,25 @@ export async function authorizeAdminAction(
 
   return null;
 }
+
+/**
+ * Gate for privileged actions whose data has NO owning tenant to scope against —
+ * raw AD agent scan dumps, and anything built from them. authorizeAdminAction()
+ * cannot verify a tenant scope when there is no tenant, so an empty tenant list
+ * would let any scoped role reach data belonging to every tenant. Those actions
+ * are therefore platform-admin only.
+ */
+export async function authorizePlatformAdmin(
+  base44: any,
+  user: { role?: string },
+): Promise<Response | null> {
+  const unlicensed = await assertLicense(base44);
+  if (unlicensed) return unlicensed;
+
+  if (user.role === "admin") return null;
+
+  return Response.json(
+    { error: "Forbidden: platform admin role required for this action" },
+    { status: 403 },
+  );
+}

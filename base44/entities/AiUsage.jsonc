@@ -1,0 +1,57 @@
+{
+  "name": "AiUsage",
+  "type": "object",
+  "properties": {
+    "user_email": {
+      "type": "string",
+      "description": "App user the daily budget belongs to"
+    },
+    "day": {
+      "type": "string",
+      "description": "UTC day bucket, YYYY-MM-DD"
+    },
+    "calls": {
+      "type": "number",
+      "default": 0,
+      "description": "Requests made on this day"
+    },
+    "chars": {
+      "type": "number",
+      "default": 0,
+      "description": "Prompt characters sent on this day"
+    }
+  },
+  "required": [
+    "user_email",
+    "day"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
