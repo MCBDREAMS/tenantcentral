@@ -1,12 +1,9 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.20';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
-import { getAccessToken, graphGet, graphGetBeta, graphGetAll } from '../../shared/graphClient.ts';
+import { getAccessToken, graphGet, graphGetBeta, graphGetAll, getTenantCreds } from '../../shared/graphClient.ts';
 import { buildSharepointInventory } from '../../shared/tenantInventory.ts';
 
 import { format, startOfDay } from 'npm:date-fns@3.6.0';
-
-const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
-const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
 
 // Shown verbatim in the UI when Graph refuses an Intune script write (HTTP 403).
 // Graph requires DeviceManagementScripts.ReadWrite.All for scripts (Read.All to list).
@@ -42,18 +39,7 @@ Deno.serve(async (req) => {
       }, { status: 400 });
     }
 
-    // ── Look up per-tenant credentials ───────────────────────────────────────
-    let clientId = GLOBAL_CLIENT_ID;
-    let clientSecret = GLOBAL_CLIENT_SECRET;
-    try {
-      const tenantRecords = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: azure_tenant_id });
-      const tenantRecord = tenantRecords[0];
-      if (tenantRecord?.azure_client_id) clientId = tenantRecord.azure_client_id;
-      if (tenantRecord?.azure_client_secret) clientSecret = tenantRecord.azure_client_secret;
-    } catch (e) {
-      console.warn("[portalData] Could not look up per-tenant creds:", e.message);
-    }
-
+    const { clientId, clientSecret } = await getTenantCreds(base44, azure_tenant_id);
     const token = await getAccessToken(azure_tenant_id, clientId, clientSecret);
 
     // ── Exchange: list mailboxes ─────────────────────────────────────────────

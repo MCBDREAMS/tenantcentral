@@ -42,10 +42,6 @@
       "type": "string",
       "description": "Azure App Registration Client ID for this tenant"
     },
-    "azure_client_secret": {
-      "type": "string",
-      "description": "Azure App Registration Client Secret for this tenant"
-    },
     "linked_user_email": {
       "type": "string",
       "description": "App user email linked/restricted to this tenant"

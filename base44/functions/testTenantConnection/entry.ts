@@ -1,8 +1,38 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.20';
-import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { authorizeAdminAction, authorizePlatformAdmin } from '../../shared/rbacCheck.ts';
+import { encryptSecret } from '../../shared/secretCrypto.ts';
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
 const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
+
+async function upsertTenantSecret(base44, { tenantRecordId, azureTenantId, clientSecret }) {
+  const secretEnc = await encryptSecret(clientSecret);
+  const existing = await base44.asServiceRole.entities.TenantSecret.filter({
+    tenant_record_id: tenantRecordId,
+  }).catch(() => []);
+
+  if (!secretEnc) {
+    // Explicit clear — remove stored secret rows.
+    for (const row of existing) {
+      await base44.asServiceRole.entities.TenantSecret.delete(row.id);
+    }
+    return;
+  }
+
+  if (existing[0]) {
+    await base44.asServiceRole.entities.TenantSecret.update(existing[0].id, {
+      azure_tenant_id: azureTenantId,
+      secret_enc: secretEnc,
+    });
+  } else {
+    await base44.asServiceRole.entities.TenantSecret.create({
+      tenant_record_id: tenantRecordId,
+      azure_tenant_id: azureTenantId,
+      secret_enc: secretEnc,
+    });
+  }
+}
 
 Deno.serve(async (req) => {
   try {
@@ -18,7 +48,14 @@ Deno.serve(async (req) => {
     if (denied) return denied;
 
     const effectiveClientId = client_id || GLOBAL_CLIENT_ID;
-    const effectiveClientSecret = client_secret || GLOBAL_CLIENT_SECRET;
+    let effectiveClientSecret = client_secret || GLOBAL_CLIENT_SECRET;
+    // If the UI omitted the secret, fall back to the encrypted store / global.
+    if (!client_secret && tenant_id) {
+      try {
+        const stored = await getTenantCreds(base44, tenant_id);
+        if (stored.clientSecret) effectiveClientSecret = stored.clientSecret;
+      } catch (_) { /* keep env fallback */ }
+    }
 
     // ── Test connection credentials ───────────────────────────────────────────
     if (action === "test_connection") {
@@ -45,6 +82,35 @@ Deno.serve(async (req) => {
       const org = info.value?.[0];
 
       return Response.json({ success: true, org_name: org?.displayName, org_id: org?.id });
+    }
+
+    // ── Persist client id on Tenant + encrypted secret on admin-only TenantSecret ──
+    if (action === "save_credentials") {
+      const platformDenied = await authorizePlatformAdmin(base44, user);
+      if (platformDenied) return platformDenied;
+      if (!tenant_record_id) {
+        return Response.json({ error: "tenant_record_id is required" }, { status: 400 });
+      }
+
+      const tenant = await base44.asServiceRole.entities.Tenant.get(tenant_record_id).catch(() => null);
+      if (!tenant) return Response.json({ error: "Tenant not found" }, { status: 404 });
+
+      const patch = {
+        status: body.status || tenant.status || "connected",
+      };
+      if (client_id) patch.azure_client_id = client_id;
+      // Never write azure_client_secret onto Tenant — linked users can read that entity.
+      await base44.asServiceRole.entities.Tenant.update(tenant_record_id, patch);
+
+      if (typeof client_secret === "string" && client_secret.length > 0) {
+        await upsertTenantSecret(base44, {
+          tenantRecordId: tenant_record_id,
+          azureTenantId: tenant.tenant_id,
+          clientSecret: client_secret,
+        });
+      }
+
+      return Response.json({ success: true });
     }
 
     // ── Link a user to this tenant (restrict access) ──────────────────────────

@@ -86,10 +86,13 @@ export default function Tenants() {
       });
       const data = res.data;
       if (data.success) {
-        // Save credentials and mark connected
-        await base44.entities.Tenant.update(connectingTenant.id, {
-          azure_client_id: connectForm.client_id || undefined,
-          azure_client_secret: connectForm.client_secret || undefined,
+        // Persist client id on Tenant; client secret goes to admin-only encrypted TenantSecret.
+        await base44.functions.invoke("testTenantConnection", {
+          action: "save_credentials",
+          tenant_id: connectingTenant.tenant_id,
+          tenant_record_id: connectingTenant.id,
+          client_id: connectForm.client_id || undefined,
+          client_secret: connectForm.client_secret || undefined,
           status: "connected",
         });
         queryClient.invalidateQueries({ queryKey: ['tenants'] });

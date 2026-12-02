@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 async function getToken(tenantId, clientId, clientSecret) {
   const res = await fetch(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`, {
@@ -51,16 +52,7 @@ Deno.serve(async (req) => {
     const denied = await authorizeAdminAction(base44, user, [azure_tenant_id]);
     if (denied) return denied;
 
-    // Resolve credentials
-    const GLOBAL_ID = Deno.env.get("AZURE_CLIENT_ID");
-    const GLOBAL_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
-    let clientId = GLOBAL_ID, clientSecret = GLOBAL_SECRET;
-    try {
-      const recs = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: azure_tenant_id });
-      if (recs[0]?.azure_client_id) clientId = recs[0].azure_client_id;
-      if (recs[0]?.azure_client_secret) clientSecret = recs[0].azure_client_secret;
-    } catch {}
-
+    const { clientId, clientSecret } = await getTenantCreds(base44, azure_tenant_id);
     const token = await getToken(azure_tenant_id, clientId, clientSecret);
 
     // ── ANALYZE hybrid setup readiness ────────────────────────────────────────
