@@ -37,6 +37,13 @@ export default function LicenseGate({ children }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Sign-in comes first: an anonymous visitor goes straight to the login
+      // screen instead of being stopped by the activation-key prompt.
+      const signedIn = await base44.auth.isAuthenticated().catch(() => false);
+      if (!signedIn) {
+        base44.auth.redirectToLogin(window.location.href);
+        return;
+      }
       const ok = await entitleApp();
       if (!cancelled) setState(ok ? "valid" : "invalid");
     })();
