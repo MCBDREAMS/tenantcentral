@@ -139,6 +139,7 @@ export default function EwsMailboxJobs({ batchId }) {
             Host {probe.reachable ? "reachable" : "unreachable"} · /health {probe.health?.status ?? "—"} ·
             trigger POST {probe.post?.status ?? probe.post?.error ?? "not attempted"}
           </p>
+          {probe.hint && <p className="text-[11px] mt-1 break-words">{probe.hint}</p>}
           <p className="text-[11px] mt-0.5 opacity-80">
             The check posts an empty mailbox list, so no mailbox content is copied.
           </p>

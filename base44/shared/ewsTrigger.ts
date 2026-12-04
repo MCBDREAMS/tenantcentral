@@ -165,6 +165,32 @@ export async function ensureApproval(
   return rec.id;
 }
 
+// Cloudflare answers on behalf of the tunnel when the box behind it is gone, so the raw body
+// ("error code: 1016") says nothing an operator can act on. Translate the codes this host
+// actually produces into what has to change on the box.
+function hostHint(status: number, detail: string, base: string) {
+  const code = (String(detail || "").match(/error code:\s*(\d{4})/i) || [])[1] || "";
+  let host = base;
+  try {
+    host = new URL(base).hostname;
+  } catch {
+    /* keep the raw base when it is not a parseable URL */
+  }
+  const quickTunnel = /\.trycloudflare\.com$/i.test(host);
+  if (code === "1016" || code === "1033") {
+    return quickTunnel
+      ? `Cloudflare has no live origin for ${host} (HTTP ${status}, error ${code}) — the tunnel behind that hostname is not running. A trycloudflare quick tunnel gets a NEW random hostname every time cloudflared starts, so this URL is stale: restart the tunnel on the migration host, then update MIGRATION_STATUS_BASE_URL to the new hostname (or switch to a named tunnel so the hostname stays fixed).`
+      : `Cloudflare has no live origin for ${host} (HTTP ${status}, error ${code}) — the tunnel or DNS record behind that hostname is not pointing at a running host. Start the tunnel on the migration host and confirm the hostname still resolves.`;
+  }
+  if (status === 522 || status === 524 || code === "522" || code === "524") {
+    return `The tunnel to ${host} is up but nothing answered on the host itself (HTTP ${status}${code ? `, error ${code}` : ""}) — check that serve-status is listening on the port the tunnel points at.`;
+  }
+  if (status === 502 || status === 503) {
+    return `The tunnel to ${host} could not reach the service behind it (HTTP ${status}) — the local process serving /v1/ews-jobs is not answering.`;
+  }
+  return "";
+}
+
 function hostContract(base: string) {
   return [
     "The migration host must expose a job trigger next to serve-status:",
@@ -271,8 +297,8 @@ export async function triggerEwsMailboxes(
   } catch (err: any) {
     const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
     const message = timedOut
-      ? `The migration host did not accept the EWS job within ${TRIGGER_TIMEOUT_MS}ms. Check the tunnel and that /v1/ews-jobs is served.`
-      : `Could not reach the migration host trigger: ${err?.message || "network error"}.`;
+      ? `The migration host did not accept the EWS job within ${TRIGGER_TIMEOUT_MS}ms at ${cfg.base}. Check the tunnel and that /v1/ews-jobs is served.`
+      : `Could not reach the migration host trigger at ${cfg.base}: ${err?.message || "network error"}.`;
     const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
       ...base,
       approval_request_id: approvalId,
@@ -294,9 +320,10 @@ export async function triggerEwsMailboxes(
     // 404/405 means the endpoint does not exist on the host yet — the actionable case.
     const missingEndpoint = res.status === 404 || res.status === 405 || res.status === 501;
     const detail = payload?.error || payload?.message || (raw ? raw.slice(0, 300) : res.statusText);
+    const hint = hostHint(res.status, detail, cfg.base);
     const message = missingEndpoint
       ? `The migration host has no /v1/ews-jobs endpoint yet (HTTP ${res.status}). ${hostContract(cfg.base)}`
-      : `The migration host refused the EWS job (HTTP ${res.status}): ${detail}`;
+      : `The migration host refused the EWS job (HTTP ${res.status}) at ${cfg.base}: ${String(detail).trim()}.${hint ? ` ${hint}` : ""}`;
     const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
       ...base,
       approval_request_id: approvalId,
@@ -336,6 +363,7 @@ export async function probeEwsTrigger() {
     });
     out.health = { status: health.status, body: (await health.text()).slice(0, 400) };
     out.reachable = health.ok;
+    if (!health.ok) out.hint = hostHint(health.status, out.health.body, cfg.base);
   } catch (e: any) {
     out.error = e?.name === "TimeoutError" ? "The host did not answer /health within 10s." : e?.message;
     return out;
