@@ -69,14 +69,6 @@ export async function findConnection(base44: any, azureTenantId: string) {
   return first(page);
 }
 
-export async function liveConnection(base44: any, azureTenantId: string) {
-  if (!azureTenantId) return null;
-  const page = await base44.asServiceRole.entities.SourceConnection
-    .filter({ azure_tenant_id: azureTenantId, status: "live" }, { sort: "-created_date", limit: 1 })
-    .catch(() => null);
-  return first(page);
-}
-
 // Create (or restart) the pending connection for a tenant: stores the consent URL
 // the Global Administrator must open. No credential is written here.
 export async function startConnection(base44: any, user: { email: string }, input: any) {
