@@ -59,8 +59,10 @@ export default async function (req: Request): Promise<Response> {
       );
     }
 
+    // Query form: the server's /v1/status/<id> path returns the latest run
+    // regardless of the id, so filtering goes through ?runId=.
     const target = runId
-      ? `${rawBase}/v1/status/${encodeURIComponent(runId)}`
+      ? `${rawBase}/v1/status?runId=${encodeURIComponent(runId)}`
       : `${rawBase}/v1/status`;
 
     let upstream: Response;
