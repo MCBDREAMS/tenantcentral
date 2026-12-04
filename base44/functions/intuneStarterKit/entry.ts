@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 async function getToken(tenantId, clientId, clientSecret) {
   const res = await fetch(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`, {
@@ -388,8 +389,7 @@ Deno.serve(async (req) => {
     const tenant = tenants[0];
     if (!tenant) return Response.json({ error: "Tenant not found" }, { status: 404 });
 
-    const clientId = tenant.azure_client_id || Deno.env.get("AZURE_CLIENT_ID");
-    const clientSecret = tenant.azure_client_secret || Deno.env.get("AZURE_CLIENT_SECRET");
+    const { clientId, clientSecret } = await getTenantCreds(base44, azure_tenant_id);
     const token = await getToken(azure_tenant_id, clientId, clientSecret);
 
     // ── Actions ────────────────────────────────────────────────────────────────

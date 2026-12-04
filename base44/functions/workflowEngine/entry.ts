@@ -1,8 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
-
-const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
-const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 const CRITICAL_ACTIONS = ["wipe_device", "retire_device", "disable_device"];
 
@@ -294,8 +292,7 @@ Deno.serve(async (req) => {
       const denied = await authorizeAdminAction(base44, user, [tenant.tenant_id]);
       if (denied) return denied;
 
-      const clientId = tenant.azure_client_id || GLOBAL_CLIENT_ID;
-      const clientSecret = tenant.azure_client_secret || GLOBAL_CLIENT_SECRET;
+      const { clientId, clientSecret } = await getTenantCreds(base44, tenant.tenant_id);
 
       // Create execution record
       const execution = await base44.asServiceRole.entities.WorkflowExecution.create({
@@ -425,8 +422,7 @@ Deno.serve(async (req) => {
       const denied = await authorizeAdminAction(base44, user, [tenant.tenant_id]);
       if (denied) return denied;
 
-      const clientId = tenant.azure_client_id || GLOBAL_CLIENT_ID;
-      const clientSecret = tenant.azure_client_secret || GLOBAL_CLIENT_SECRET;
+      const { clientId, clientSecret } = await getTenantCreds(base44, tenant.tenant_id);
       const token = await getAccessToken(tenant.tenant_id, clientId, clientSecret);
 
       const devData = await graphGet(token, `/deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,osVersion,complianceState,managedDeviceOwnerType,userPrincipalName,model,lastSyncDateTime,isEncrypted,jailBroken&$top=200`);

@@ -1,8 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
-
-const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
-const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 async function getAccessToken(tenantId, clientId, clientSecret) {
   const url = `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
@@ -59,18 +57,7 @@ Deno.serve(async (req) => {
     const denied = await authorizeAdminAction(base44, user, [azure_tenant_id]);
     if (denied) return denied;
 
-    // Look up per-tenant credentials
-    let clientId = GLOBAL_CLIENT_ID;
-    let clientSecret = GLOBAL_CLIENT_SECRET;
-    try {
-      const tenantRecords = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: azure_tenant_id });
-      const tenantRecord = tenantRecords[0];
-      if (tenantRecord?.azure_client_id) clientId = tenantRecord.azure_client_id;
-      if (tenantRecord?.azure_client_secret) clientSecret = tenantRecord.azure_client_secret;
-    } catch (e) {
-      console.warn("[azureAppRegistrations] Could not look up per-tenant creds:", e.message);
-    }
-
+    const { clientId, clientSecret } = await getTenantCreds(base44, azure_tenant_id);
     const token = await getAccessToken(azure_tenant_id, clientId, clientSecret);
 
     if (action === "list_app_registrations") {

@@ -1,6 +1,8 @@
 // Shared Microsoft Graph helpers used by backend functions.
 // Plain module — export only, no Deno.serve.
 
+import { decryptSecret } from "./secretCrypto.ts";
+
 const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
 const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
 
@@ -131,7 +133,11 @@ export async function graphGetBytes(token, path) {
   return await res.arrayBuffer();
 }
 
-// Look up per-tenant Azure app credentials, falling back to the global secret.
+/**
+ * Look up per-tenant Azure app credentials.
+ * Client ID stays on Tenant (readable by linked users). Client secrets live in
+ * the admin-only TenantSecret entity (encrypted). Falls back to global env.
+ */
 export async function getTenantCreds(base44, azureTenantId) {
   let clientId = GLOBAL_CLIENT_ID;
   let clientSecret = GLOBAL_CLIENT_SECRET;
@@ -139,7 +145,21 @@ export async function getTenantCreds(base44, azureTenantId) {
     const recs = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: azureTenantId });
     const t = recs[0];
     if (t?.azure_client_id) clientId = t.azure_client_id;
-    if (t?.azure_client_secret) clientSecret = t.azure_client_secret;
+
+    if (t?.id) {
+      const secrets = await base44.asServiceRole.entities.TenantSecret.filter({
+        tenant_record_id: t.id,
+      }).catch(() => []);
+      const enc = secrets[0]?.secret_enc;
+      if (enc) {
+        clientSecret = await decryptSecret(enc);
+      }
+    }
+
+    // Legacy: older Tenant rows may still carry azure_client_secret until rotated.
+    if (t?.azure_client_secret && (clientSecret === GLOBAL_CLIENT_SECRET || !clientSecret)) {
+      clientSecret = t.azure_client_secret;
+    }
   } catch (e) {
     console.warn("[graphClient] per-tenant creds lookup failed:", e.message);
   }

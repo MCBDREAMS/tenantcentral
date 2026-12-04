@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 // ── Auth helpers ────────────────────────────────────────────────────────────
 async function getToken(tenantId, clientId, clientSecret) {
@@ -95,17 +96,9 @@ function guidToImmutableId(objectGuid) {
   }
 }
 
-// Resolve tenant credentials (per-tenant or global)
+// Resolve tenant credentials (per-tenant encrypted store or global)
 async function resolveCreds(base44, tenantId) {
-  const GLOBAL_ID = Deno.env.get("AZURE_CLIENT_ID");
-  const GLOBAL_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
-  let clientId = GLOBAL_ID, clientSecret = GLOBAL_SECRET;
-  try {
-    const recs = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: tenantId });
-    if (recs[0]?.azure_client_id) clientId = recs[0].azure_client_id;
-    if (recs[0]?.azure_client_secret) clientSecret = recs[0].azure_client_secret;
-  } catch {}
-  return { clientId, clientSecret };
+  return getTenantCreds(base44, tenantId);
 }
 
 Deno.serve(async (req) => {
