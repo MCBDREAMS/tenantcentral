@@ -1,0 +1,98 @@
+{
+  "$schema": "./schema.notes.json",
+  "product": {
+    "name": "Tenant Central Migration Tool",
+    "version": "0.1.0"
+  },
+  "common": {
+    "defaultConnectionLimit": 40,
+    "hostedMailboxSettingsSupport": true,
+    "hostedMailboxSettingsThreadCount": 1,
+    "serverCertificateValidationDisabled": false,
+    "recommendedMaximumMessageSizeMB": 100
+  },
+  "azureAuth": {
+    "authorityHost": "https://login.microsoftonline.com",
+    "graphScope": "https://graph.microsoft.com/.default",
+    "appCertificateValidTimeDays": 1825,
+    "regions": {
+      "global": {
+        "clientIdEnv": "TC_MIGRATION_CLIENT_ID",
+        "clientSecretEnv": "TC_MIGRATION_CLIENT_SECRET",
+        "tenantIdEnv": "TC_SOURCE_TENANT_ID"
+      },
+      "target": {
+        "clientIdEnv": "TC_TARGET_CLIENT_ID",
+        "clientSecretEnv": "TC_TARGET_CLIENT_SECRET",
+        "tenantIdEnv": "TC_TARGET_TENANT_ID"
+      }
+    },
+    "requiredGraphApplicationPermissions": [
+      "User.Read.All",
+      "Group.ReadWrite.All",
+      "Mail.ReadWrite",
+      "MailboxSettings.ReadWrite",
+      "Directory.Read.All"
+    ]
+  },
+  "exchangeClient": {
+    "powershell": {
+      "getMailboxIgnoreDefaultScope": false,
+      "maxConnectionUptimeSeconds": 600,
+      "connectionMaintainIntervalSeconds": 120,
+      "retryPolicySeconds": [10, 30, 60]
+    },
+    "connectionWizardValidateStepIntervalSeconds": 20
+  },
+  "mailboxCopy": {
+    "workloads": ["mail", "calendar", "contacts", "tasks", "archives"],
+    "downloadBatchSizeBytes": 16777216,
+    "downloadThreadsCount": 3,
+    "downloadBatchItems": 250,
+    "suppressEmailPreviewGeneration": false,
+    "downloadRetryCount": 3,
+    "downloadRetryBackOffTimeSeconds": 60,
+    "suppressExAddressConversion": false,
+    "supportHiddenFolderOnSource": false,
+    "maxSlotsCount": 3,
+    "downloadRetryCountOnTooManyRequests": 9,
+    "downloadRetryIntervalOnTooManyRequestsSeconds": 180
+  },
+  "engine": {
+    "minimalReportingIntervalSeconds": 10,
+    "maxLogFilesCount": 20,
+    "dumpFailedItems": false,
+    "dumpLocation": "",
+    "dumpCapacity": 5,
+    "maxBatchItemsSizeBytes": 10485760,
+    "maxBatchItemsCount": 25,
+    "uploadRetryCount": 3,
+    "uploadRetryBackOffTimeSeconds": 60,
+    "provisioningPropagationTimeoutSeconds": 600,
+    "keepAlertsNotOlderThanDaysCount": 0,
+    "uploadRetryCountOnTooManyRequests": 9,
+    "uploadRetryIntervalOnTooManyRequestsSeconds": 180,
+    "requireApprovalRequestId": true
+  },
+  "licensing": {
+    "apiPublicUrlEnv": "TC_LICENSING_API_URL",
+    "mailboxesInLicensingPackageCount": 200
+  },
+  "approval": {
+    "appBaseUrlEnv": "TC_APPROVAL_APP_BASE_URL",
+    "authTokenEnv": "TC_APPROVAL_AUTH_TOKEN",
+    "functionName": "approvalEngine",
+    "entityName": "ApprovalRequest",
+    "allowedStatuses": ["approved"]
+  },
+  "logging": {
+    "directory": "logs",
+    "format": "jsonl",
+    "directoryEnv": "TC_MIGRATE_LOG_DIR"
+  },
+  "statusApi": {
+    "host": "127.0.0.1",
+    "port": 38765,
+    "tokenEnv": "TC_STATUS_API_TOKEN"
+  }
+}
