@@ -174,7 +174,7 @@ export default function MigrationRunConsole({
         setTotal(res.data.total);
         setStatus(res.data.status);
         setLog((l) => [...l, `Pass done — cursor ${res.data.cursor}/${res.data.total}, status ${res.data.status}`].slice(-20));
-        if (res.data.ews?.message) setLog((l) => [...l, `Mailbox content (EWS): ${res.data.ews.message}`].slice(-20));
+        if (res.data.ews?.message) setLog((l) => [...l, `Mailbox content (tc-migrate): ${res.data.ews.message}`].slice(-20));
         if (res.data.status === "completed" || res.data.status === "failed") break;
         await new Promise((r) => setTimeout(r, 800));
       }
@@ -251,7 +251,7 @@ export default function MigrationRunConsole({
       <MigrationLiveDashboard batchId={batchId} onSelectBatch={setBatchId} refreshKey={running} />
 
       {/* Mailbox CONTENT (mail, calendar, contacts, tasks, archives) is copied by the external
-          EWS tool, not Graph — its progress is shown here for this batch. */}
+          tc-migrate tool — its progress is shown here for this batch. */}
       <EwsMailboxJobs batchId={batchId} />
 
       <TcMigrateStatusPanel sourceTenant={sourceTenant} targetTenant={targetTenant} />

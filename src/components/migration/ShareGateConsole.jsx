@@ -558,7 +558,7 @@ export default function ShareGateConsole() {
           </Button>
         </div>
         <MigrationLiveDashboard />
-        {/* Mailbox content runs on the external EWS tool — its runs are listed here too. */}
+        {/* Mailbox content runs on the external tc-migrate tool — its runs are listed here too. */}
         <div className="mt-4">
           <EwsMailboxJobs />
         </div>

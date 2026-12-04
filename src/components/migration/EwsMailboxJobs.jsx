@@ -102,11 +102,11 @@ export default function EwsMailboxJobs({ batchId }) {
         <div className="min-w-0">
           <h3 className="font-medium flex items-center gap-2">
             <Mail className="h-4 w-4 text-primary" />
-            Mailbox content — EWS (tc-migrate)
+            Mailbox content — Graph (tc-migrate)
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Mail, calendar, contacts, tasks and archives are copied by the external EWS tool on the migration host.
-            Graph handles identity, licensing, groups, Teams, SharePoint and OneDrive only.
+            Mail, calendar, contacts, tasks and archives are copied over Graph by the external tc-migrate tool on the migration host.
+            The app handles identity, licensing, groups, Teams, SharePoint and OneDrive.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -124,10 +124,10 @@ export default function EwsMailboxJobs({ batchId }) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <Terminal className="h-4 w-4 mt-0.5 shrink-0" />
           <span>
-            No job-trigger endpoint is configured. Base44 posts to <code className="font-mono">/v1/ews-jobs</code> on the
+            No job-trigger endpoint is configured. Base44 posts to <code className="font-mono">/v1/mailbox-jobs</code> on the
             migration status host, so the Ubuntu side still needs that endpoint next to <code className="font-mono">serve-status</code>:
             it receives <code className="font-mono">runId</code>, <code className="font-mono">approvalRequestId</code>, the tenant ids
-            and the mailbox pairs, then runs <code className="font-mono">npm run dev -- ews-pull &lt;source&gt; &lt;target&gt; --approval &lt;id&gt;</code> per pair
+            and the mailbox pairs, then runs <code className="font-mono">npm run dev -- mailbox-copy &lt;source&gt; &lt;target&gt; --approval &lt;id&gt;</code> per pair
             and publishes progress under that run id.
           </span>
         </div>
@@ -138,6 +138,7 @@ export default function EwsMailboxJobs({ batchId }) {
           <p>
             Host {probe.reachable ? "reachable" : "unreachable"} · /health {probe.health?.status ?? "—"} ·
             trigger POST {probe.post?.status ?? probe.post?.error ?? "not attempted"}
+            {probe.trigger_live != null && <> · trigger {probe.trigger_live ? "live" : "not serving"}</>}
           </p>
           {probe.hint && <p className="text-[11px] mt-1 break-words">{probe.hint}</p>}
           <p className="text-[11px] mt-0.5 opacity-80">

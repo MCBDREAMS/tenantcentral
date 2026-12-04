@@ -86,7 +86,7 @@ export default function TcMigrateStatusPanel({ sourceTenant, targetTenant }) {
         <div className="min-w-0">
           <h3 className="font-medium flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" />
-            EWS / tc-migrate status
+            tc-migrate status
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             Live progress from the external <code>tc-migrate serve-status</code> host
