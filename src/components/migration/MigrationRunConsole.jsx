@@ -89,7 +89,7 @@ function buildSelection(workloads, selection, userMapping, groupMapping, userCon
 
 export default function MigrationRunConsole({
   sourceTenant, targetTenant, workloads, selection, userConfig, chatConfig, userMapping, groupMapping,
-  principalRules, copySettings, incremental, batchId, setBatchId,
+  principalRules, copySettings, incremental, batchId, setBatchId, mailboxScope,
   sourceKind = "m365", sourceScanId = "", sourceLabel = "",
 }) {
   const onprem = sourceKind === "onprem";
@@ -130,6 +130,7 @@ export default function MigrationRunConsole({
         source_tenant_name: sourceName, target_tenant_name: targetTenant?.name,
         workloads, selection: sel, user_mapping: userMapping, group_mapping: groupMapping,
         principal_replace_rules: principalRules, copy_settings: copySettings, incremental,
+        mailbox_scope: mailboxScope,
       });
       const id = res.data.batch_id;
       setBatchId(id); setTotal(sel.length);

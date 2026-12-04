@@ -6,6 +6,7 @@ import {
   verifyConnection,
   findConnection,
   listConnections,
+  listSourceMailboxes,
 } from '../../shared/sourceConnection.ts';
 
 // Automatic Office 365 source connection: the ONLY credential path for new source
@@ -56,6 +57,15 @@ export default async function (req) {
     if (action === 'list') {
       const connections = await listConnections(base44);
       return Response.json({ success: true, connections });
+    }
+
+    // Screen 7 — live mailbox inventory for the migrate / don't-migrate selection. Scoped to
+    // the tenant being read, so a scoped admin cannot enumerate a tenant they do not manage.
+    if (action === 'mailboxes') {
+      const deniedTenant = await authorizeAdminAction(base44, user, [body.azure_tenant_id]);
+      if (deniedTenant) return deniedTenant;
+      const inventory = await listSourceMailboxes(base44, body.azure_tenant_id);
+      return Response.json({ success: true, ...inventory });
     }
 
     return Response.json({ error: 'Unknown action: ' + action }, { status: 400 });

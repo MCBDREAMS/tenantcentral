@@ -13,7 +13,7 @@
 // Only the client id is stored on the record: the secret stays in the app's
 // environment (AZURE_CLIENT_ID / AZURE_CLIENT_SECRET).
 
-import { getAccessToken, graphGet } from "./graphClient.ts";
+import { getAccessToken, graphGet, graphGetAll, getTenantCreds } from "./graphClient.ts";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -222,6 +222,50 @@ export async function verifyConnection(base44: any, user: { email: string }, con
       display_name: displayName,
       domains,
       permissions,
+    },
+  };
+}
+
+// Live mailbox inventory for Screen 7 (migrate / don't migrate mailboxes). Discovery runs
+// against the connected source tenant through the same credential lookup every other call
+// uses — a live automatic registration first, the legacy per-tenant credentials otherwise.
+// No CSV, no pasted SMTP list.
+export async function listSourceMailboxes(base44: any, azureTenantId: string) {
+  const tenantId = String(azureTenantId || "").trim().toLowerCase();
+  if (!GUID.test(tenantId)) throw new Error("A valid Azure tenant ID is required to list mailboxes.");
+
+  const { clientId, clientSecret } = await getTenantCreds(base44, tenantId);
+  if (!clientId || !clientSecret) {
+    throw new Error("No source connection is available for this tenant. Connect it first, then list its mailboxes.");
+  }
+
+  const token = await getAccessToken(tenantId, clientId, clientSecret);
+  const users = await graphGetAll(
+    token,
+    "/users?$select=id,displayName,mail,userPrincipalName,accountEnabled&$top=999",
+  );
+
+  const mailboxes = (users || [])
+    .filter((u: any) => u?.mail)
+    .map((u: any) => ({
+      id: u.id,
+      displayName: u.displayName || u.mail,
+      smtp: String(u.mail).toLowerCase(),
+      upn: u.userPrincipalName || "",
+      enabled: u.accountEnabled !== false,
+      type: "user",
+    }))
+    .sort((a: any, b: any) => String(a.displayName).localeCompare(String(b.displayName)));
+
+  return {
+    mailboxes,
+    total: mailboxes.length,
+    // Graph has no public-folder inventory: public folders are copied by the EWS tool on the
+    // migration host. Reported honestly instead of silently ignoring the option.
+    public_folders: {
+      available: false,
+      reason:
+        "Graph exposes no public-folder inventory. Public folders are copied by the EWS tool on the migration host, so they cannot be browsed or selected here yet.",
     },
   };
 }

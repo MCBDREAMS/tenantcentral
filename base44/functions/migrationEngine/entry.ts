@@ -880,6 +880,13 @@ export default async function(req) {
         source_azure_tenant_id: onprem ? '' : source_azure_tenant_id, target_azure_tenant_id,
         source_tenant_name: body.source_tenant_name, target_tenant_name: body.target_tenant_name,
         workloads: (body.workloads || []).join(','),
+        // Screen 7 mailbox scope: which mailboxes are copied (include mode) and which are
+        // deliberately left behind (exclusions). Stored with the batch so Run & Report can
+        // state the scope a run was started with.
+        mailbox_mode: body.mailbox_scope?.mode === 'specific' ? 'specific' : 'all_o365_mailboxes',
+        include_mailboxes: JSON.stringify(body.mailbox_scope?.include || []),
+        exclude_mailboxes: JSON.stringify(body.mailbox_scope?.exclude || []),
+        include_public_folders: !!body.mailbox_scope?.include_public_folders,
         payload_file_uri,
         status: 'planned', cursor: 0, incremental: !!body.incremental,
         progress: JSON.stringify({ done: 0, succeeded: 0, failed: 0, skipped: 0, total: (body.selection || []).length }),

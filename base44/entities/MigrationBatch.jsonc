@@ -65,6 +65,32 @@
       "type": "string",
       "description": "JSON of per-workload copy settings \u2014 legacy batches only, new batches keep this in payload_file_uri"
     },
+    "mailbox_mode": {
+      "type": "string",
+      "enum": [
+        "all_o365_mailboxes",
+        "specific"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "all_o365_mailboxes",
+      "description": "Mailbox include mode chosen on the mailbox step: every discovered mailbox, or only the listed ones"
+    },
+    "include_mailboxes": {
+      "type": "string",
+      "description": "JSON array of source SMTP addresses explicitly included (specific mode)"
+    },
+    "exclude_mailboxes": {
+      "type": "string",
+      "description": "JSON array of source SMTP addresses excluded from the migration set"
+    },
+    "include_public_folders": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether public folders were put in scope"
+    },
     "status": {
       "type": "string",
       "enum": [

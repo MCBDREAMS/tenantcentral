@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import SourceConnectionFlow from "@/components/migration/SourceConnectionFlow";
 import MigrationSourcePicker from "@/components/migration/MigrationSourcePicker";
 import MigrationAccountsStep from "@/components/migration/MigrationAccountsStep";
+import MigrationMailboxScope from "@/components/migration/MigrationMailboxScope";
 import MigrationMapping from "@/components/migration/MigrationMapping";
 import MigrationCopySettings from "@/components/migration/MigrationCopySettings";
 import MigrationRunConsole from "@/components/migration/MigrationRunConsole";
@@ -38,7 +39,9 @@ const ONPREM_WORKLOADS = [
 
 const M365_WORKLOADS = ["mailboxes", "chats", "onedrive", "sharepoint", "teams", "groups"];
 
-const STEPS = ["Scope", "Select Source", "Accounts & Domains", "Map & Replace", "Copy Settings", "Run & Report"];
+const STEPS = ["Scope", "Select Source", "Accounts & Domains", "Mailboxes", "Map & Replace", "Copy Settings", "Run & Report"];
+
+const EMPTY_MAILBOX_SCOPE = { mode: "all_o365_mailboxes", include: [], exclude: [], includePublicFolders: false };
 
 export default function ShareGateConsole() {
   const { rbac, filterTenants } = useRbac();
@@ -86,6 +89,9 @@ export default function ShareGateConsole() {
     maxChatMessagesPerRun: 25, requireAllMembersMapped: false,
   });
   const [batchId, setBatchId] = useState(null);
+  // Screen 7 — which mailboxes are copied (include) and which are deliberately left behind.
+  const [mailboxScope, setMailboxScope] = useState(EMPTY_MAILBOX_SCOPE);
+  const [mailboxCount, setMailboxCount] = useState(0);
 
   // Connect dialog + the hand-off to the next wizard step.
   const [showConnect, setShowConnect] = useState(false);
@@ -126,11 +132,25 @@ export default function ShareGateConsole() {
     setChatConfig({});
     setGroupMapping([]);
     setBatchId(null);
+    setMailboxScope(EMPTY_MAILBOX_SCOPE);
+    setMailboxCount(0);
   };
 
   const onpremLabel = onpremScan
     ? `${onpremScan.domain}${onpremScan.hostname ? ` (${onpremScan.hostname})` : ""}`
     : "";
+
+  // Screen 7's include − exclude set decides which mailboxes are actually copied; the account
+  // rows still decide identities, so the two never disagree.
+  const mailboxAllowed = (mail) => {
+    const smtp = String(mail || "").toLowerCase();
+    if (!smtp) return false;
+    if (mailboxScope.exclude.some((s) => String(s).toLowerCase() === smtp)) return false;
+    if (mailboxScope.mode === "specific") {
+      return mailboxScope.include.some((s) => String(s).toLowerCase() === smtp);
+    }
+    return true;
+  };
 
   // The accounts step is the single source of truth for users: mapping rows (and therefore
   // the migration payload) are derived from it, so mode and domain always match what was picked.
@@ -144,8 +164,8 @@ export default function ShareGateConsole() {
       action: u.mode === "migrate" ? "map" : "create",
       targetUpn: u.localPart && u.domain ? `${u.localPart}@${u.domain}` : u.upn,
       targetDomain: u.domain,
-      mailbox: u.includeMailbox && u.mail ? u.mailbox : null,
-    })), [userConfig]);
+      mailbox: u.includeMailbox && u.mail && mailboxAllowed(u.mail) ? u.mailbox : null,
+    })), [userConfig, mailboxScope]);
 
   // Edits made on the mapping step (action / target UPN) are written back to the account rows.
   const setUserMapping = (next) => setUserConfig((prev) => {
@@ -180,7 +200,8 @@ export default function ShareGateConsole() {
     : step === 2 ? accountsSelected || chatsSelected ||
         Object.values(selection).some((arr) => arr && arr.length > 0) ||
         (!workloads.includes("mailboxes") && !workloads.includes("chats") && !workloads.includes("groups"))
-    : step === 3 ? userMapping.length > 0 || groupMapping.length > 0 || chatsSelected
+    : step === 3 ? (sourceMode === "onprem" || !workloads.includes("mailboxes") || mailboxCount > 0)
+    : step === 4 ? userMapping.length > 0 || groupMapping.length > 0 || chatsSelected
     : true;
 
   return (
@@ -385,8 +406,24 @@ export default function ShareGateConsole() {
         />
       )}
 
-      {/* Step 3 — Mapping & principal replace */}
-      {step === 3 && (
+      {/* Step 3 — Migrate / don't migrate mailboxes (live inventory from the source tenant) */}
+      {step === 3 && sourceMode === "m365" && sourceTenant && (
+        <MigrationMailboxScope
+          sourceTenant={sourceTenant}
+          scope={mailboxScope}
+          setScope={setMailboxScope}
+          onEffectiveCount={setMailboxCount}
+        />
+      )}
+      {step === 3 && sourceMode === "onprem" && (
+        <div className="bg-card border rounded-xl p-5 text-sm text-muted-foreground">
+          An on-premises source carries directory objects only — there are no Exchange Online mailboxes to
+          include or exclude. Continue to mapping.
+        </div>
+      )}
+
+      {/* Step 4 — Mapping & principal replace */}
+      {step === 4 && (
         <MigrationMapping
           sourceTenant={sourceTenant}
           targetTenant={targetTenant}
@@ -401,8 +438,8 @@ export default function ShareGateConsole() {
         />
       )}
 
-      {/* Step 4 — Copy settings */}
-      {step === 4 && (
+      {/* Step 5 — Copy settings */}
+      {step === 5 && (
         <MigrationCopySettings
           settings={copySettings}
           setSettings={setCopySettings}
@@ -411,8 +448,8 @@ export default function ShareGateConsole() {
         />
       )}
 
-      {/* Step 5 — Run & report */}
-      {step === 5 && (
+      {/* Step 6 — Run & report */}
+      {step === 6 && (
         <MigrationRunConsole
           sourceTenant={sourceTenant}
           targetTenant={targetTenant}
@@ -427,6 +464,7 @@ export default function ShareGateConsole() {
           groupMapping={groupMapping}
           principalRules={principalRules}
           copySettings={copySettings}
+          mailboxScope={mailboxScope}
           incremental={incremental}
           batchId={batchId}
           setBatchId={setBatchId}
