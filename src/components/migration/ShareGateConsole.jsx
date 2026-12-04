@@ -12,6 +12,8 @@ import SourceConnectionFlow from "@/components/migration/SourceConnectionFlow";
 import MigrationSourcePicker from "@/components/migration/MigrationSourcePicker";
 import MigrationAccountsStep from "@/components/migration/MigrationAccountsStep";
 import MigrationMailboxScope from "@/components/migration/MigrationMailboxScope";
+import MigrationTargetMatching from "@/components/migration/MigrationTargetMatching";
+import MigrationSettingsStep, { EMPTY_RUN_SETTINGS, validateRunSettings } from "@/components/migration/MigrationSettingsStep";
 import MigrationMapping from "@/components/migration/MigrationMapping";
 import MigrationCopySettings from "@/components/migration/MigrationCopySettings";
 import MigrationRunConsole from "@/components/migration/MigrationRunConsole";
@@ -39,7 +41,10 @@ const ONPREM_WORKLOADS = [
 
 const M365_WORKLOADS = ["mailboxes", "chats", "onedrive", "sharepoint", "teams", "groups"];
 
-const STEPS = ["Scope", "Select Source", "Accounts & Domains", "Mailboxes", "Map & Replace", "Copy Settings", "Run & Report"];
+const STEPS = [
+  "Scope", "Select Source", "Accounts & Domains", "Mailboxes",
+  "Target Matching", "Migration Settings", "Map & Replace", "Copy Settings", "Run & Report",
+];
 
 const EMPTY_MAILBOX_SCOPE = { mode: "all_o365_mailboxes", include: [], exclude: [], includePublicFolders: false };
 
@@ -92,6 +97,10 @@ export default function ShareGateConsole() {
   // Screen 7 — which mailboxes are copied (include) and which are deliberately left behind.
   const [mailboxScope, setMailboxScope] = useState(EMPTY_MAILBOX_SCOPE);
   const [mailboxCount, setMailboxCount] = useState(0);
+  // Screen 8 resolved pairs (source SMTP → target SMTP) and Screen 9's three settings.
+  const [targetMappings, setTargetMappings] = useState({});
+  const [unresolvedMappings, setUnresolvedMappings] = useState(0);
+  const [runSettings, setRunSettings] = useState(EMPTY_RUN_SETTINGS);
 
   // Connect dialog + the hand-off to the next wizard step.
   const [showConnect, setShowConnect] = useState(false);
@@ -134,6 +143,9 @@ export default function ShareGateConsole() {
     setBatchId(null);
     setMailboxScope(EMPTY_MAILBOX_SCOPE);
     setMailboxCount(0);
+    setTargetMappings({});
+    setUnresolvedMappings(0);
+    setRunSettings(EMPTY_RUN_SETTINGS);
   };
 
   const onpremLabel = onpremScan
@@ -201,7 +213,9 @@ export default function ShareGateConsole() {
         Object.values(selection).some((arr) => arr && arr.length > 0) ||
         (!workloads.includes("mailboxes") && !workloads.includes("chats") && !workloads.includes("groups"))
     : step === 3 ? (sourceMode === "onprem" || !workloads.includes("mailboxes") || mailboxCount > 0)
-    : step === 4 ? userMapping.length > 0 || groupMapping.length > 0 || chatsSelected
+    : step === 4 ? (sourceMode === "onprem" || !workloads.includes("mailboxes") || unresolvedMappings === 0)
+    : step === 5 ? validateRunSettings(runSettings).valid
+    : step === 6 ? userMapping.length > 0 || groupMapping.length > 0 || chatsSelected
     : true;
 
   return (
@@ -422,8 +436,30 @@ export default function ShareGateConsole() {
         </div>
       )}
 
-      {/* Step 4 — Mapping & principal replace */}
-      {step === 4 && (
+      {/* Step 4 — Target discovery & mailbox matching */}
+      {step === 4 && sourceMode === "m365" && sourceTenant && targetTenant && (
+        <MigrationTargetMatching
+          sourceTenant={sourceTenant}
+          targetTenant={targetTenant}
+          scope={mailboxScope}
+          mappings={targetMappings}
+          setMappings={setTargetMappings}
+          onUnresolved={setUnresolvedMappings}
+        />
+      )}
+      {step === 4 && sourceMode === "onprem" && (
+        <div className="bg-card border rounded-xl p-5 text-sm text-muted-foreground">
+          An on-premises source has no Exchange mailboxes to match — the AD identities are created in the target.
+        </div>
+      )}
+
+      {/* Step 5 — Migration settings: scheduler, time filter, folder filter */}
+      {step === 5 && (
+        <MigrationSettingsStep settings={runSettings} setSettings={setRunSettings} />
+      )}
+
+      {/* Step 6 — Mapping & principal replace */}
+      {step === 6 && (
         <MigrationMapping
           sourceTenant={sourceTenant}
           targetTenant={targetTenant}
@@ -438,8 +474,8 @@ export default function ShareGateConsole() {
         />
       )}
 
-      {/* Step 5 — Copy settings */}
-      {step === 5 && (
+      {/* Step 7 — Copy settings */}
+      {step === 7 && (
         <MigrationCopySettings
           settings={copySettings}
           setSettings={setCopySettings}
@@ -448,8 +484,8 @@ export default function ShareGateConsole() {
         />
       )}
 
-      {/* Step 6 — Run & report */}
-      {step === 6 && (
+      {/* Step 8 — Run & report */}
+      {step === 8 && (
         <MigrationRunConsole
           sourceTenant={sourceTenant}
           targetTenant={targetTenant}
@@ -465,6 +501,8 @@ export default function ShareGateConsole() {
           principalRules={principalRules}
           copySettings={copySettings}
           mailboxScope={mailboxScope}
+          targetMappings={targetMappings}
+          runSettings={runSettings}
           incremental={incremental}
           batchId={batchId}
           setBatchId={setBatchId}

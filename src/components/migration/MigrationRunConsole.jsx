@@ -90,6 +90,7 @@ function buildSelection(workloads, selection, userMapping, groupMapping, userCon
 export default function MigrationRunConsole({
   sourceTenant, targetTenant, workloads, selection, userConfig, chatConfig, userMapping, groupMapping,
   principalRules, copySettings, incremental, batchId, setBatchId, mailboxScope,
+  targetMappings, runSettings,
   sourceKind = "m365", sourceScanId = "", sourceLabel = "",
 }) {
   const onprem = sourceKind === "onprem";
@@ -131,6 +132,11 @@ export default function MigrationRunConsole({
         workloads, selection: sel, user_mapping: userMapping, group_mapping: groupMapping,
         principal_replace_rules: principalRules, copy_settings: copySettings, incremental,
         mailbox_scope: mailboxScope,
+        // Screen 8 pairs and Screen 9 settings travel with the batch so the copy honours them.
+        mailbox_mappings: Object.entries(targetMappings || {})
+          .filter(([, m]) => m?.targetSmtp)
+          .map(([sourceSmtp, m]) => ({ sourceSmtp, targetSmtp: m.targetSmtp, matchType: m.matchType || "" })),
+        settings: runSettings || {},
       });
       const id = res.data.batch_id;
       setBatchId(id); setTotal(sel.length);
@@ -214,6 +220,12 @@ export default function MigrationRunConsole({
           <Label>Batch name</Label>
           <Input className="mt-1 max-w-md" value={name} onChange={(e) => setName(e.target.value)} disabled={!!batchId} />
         </div>
+        {runSettings?.scheduleMode === "scheduled" && runSettings?.scheduledAt && (
+          <p className="text-xs text-muted-foreground">
+            Scheduled to start {new Date(runSettings.scheduledAt).toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+            The time is handed to the host with the job, and this batch cannot run before it.
+          </p>
+        )}
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant="outline" onClick={dryRun} disabled={running || dryRunning}>
             {dryRunning ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ShieldCheck className="h-4 w-4 mr-2" />}

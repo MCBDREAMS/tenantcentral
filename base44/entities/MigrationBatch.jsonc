@@ -91,6 +91,78 @@
       "default": false,
       "description": "Whether public folders were put in scope"
     },
+    "mailbox_mappings": {
+      "type": "string",
+      "description": "JSON array of {sourceSmtp, targetSmtp, matchType} resolved on the target-matching step \u2014 these pairs drive the mailbox copy"
+    },
+    "schedule_mode": {
+      "type": "string",
+      "enum": [
+        "immediate",
+        "scheduled"
+      ],
+      "enumColors": [
+        "green",
+        "blue"
+      ],
+      "default": "immediate",
+      "description": "Run as soon as validated, or start at scheduled_at"
+    },
+    "scheduled_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC instant the run should start when schedule_mode is scheduled"
+    },
+    "time_filter_mode": {
+      "type": "string",
+      "enum": [
+        "all",
+        "last_90_days",
+        "older_than_1_year",
+        "custom"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "purple",
+        "yellow"
+      ],
+      "default": "all",
+      "description": "Which mailbox items are in scope by date"
+    },
+    "time_filter_start": {
+      "type": "string",
+      "format": "date",
+      "description": "First item date in scope (custom range); empty means open-ended"
+    },
+    "time_filter_end": {
+      "type": "string",
+      "format": "date",
+      "description": "Last item date in scope (custom range); empty means open-ended"
+    },
+    "folder_filter_mode": {
+      "type": "string",
+      "enum": [
+        "all",
+        "include",
+        "exclude"
+      ],
+      "enumColors": [
+        "gray",
+        "green",
+        "red"
+      ],
+      "default": "all",
+      "description": "All folders, only the included folders, or every folder except the excluded ones"
+    },
+    "include_folders": {
+      "type": "string",
+      "description": "JSON array of folder names to include (folder_filter_mode = include)"
+    },
+    "exclude_folders": {
+      "type": "string",
+      "description": "JSON array of folder names to exclude (folder_filter_mode = exclude)"
+    },
     "status": {
       "type": "string",
       "enum": [

@@ -67,6 +67,50 @@ export function buildMailboxPairs(selection: any[]) {
   return pairs.slice(0, MAX_PAIRS);
 }
 
+function safeJson(value: string) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+// Screen 9 settings travel with the job so the copy honours them — a UI-only toggle would
+// never reach tc-migrate.
+function runSettingsOf(batch: any) {
+  return {
+    schedule: {
+      mode: batch.schedule_mode || "immediate",
+      at: batch.scheduled_at || "",
+    },
+    timeFilter: {
+      mode: batch.time_filter_mode || "all",
+      start: batch.time_filter_start || "",
+      end: batch.time_filter_end || "",
+    },
+    folderFilter: {
+      mode: batch.folder_filter_mode || "all",
+      include: safeJson(batch.include_folders),
+      exclude: safeJson(batch.exclude_folders),
+    },
+  };
+}
+
+// Screen 8's explicit pairs win over the UPN the mapping step proposed, so what the operator
+// matched to an existing target mailbox is what gets written into.
+function applyMailboxMappings(batch: any, pairs: any[]) {
+  const mappings = safeJson(batch.mailbox_mappings);
+  if (mappings.length === 0) return pairs;
+  const bySource = new Map(
+    mappings.map((m: any) => [String(m.sourceSmtp || "").toLowerCase(), String(m.targetSmtp || "")]),
+  );
+  return pairs.map((p) => {
+    const target = bySource.get(String(p.sourceSmtp).toLowerCase());
+    return target ? { ...p, targetSmtp: target } : p;
+  });
+}
+
 async function firstRecord(page: any) {
   if (!page) return null;
   const list = Array.isArray(page) ? page : page.items || [];
@@ -139,7 +183,7 @@ export async function triggerEwsMailboxes(
   user: { email: string },
   { batch, selection, approvalRequestId }: { batch: any; selection: any[]; approvalRequestId?: string },
 ) {
-  const pairs = buildMailboxPairs(selection);
+  const pairs = applyMailboxMappings(batch, buildMailboxPairs(selection));
   if (pairs.length === 0) {
     return {
       ok: false,
@@ -202,7 +246,14 @@ export async function triggerEwsMailboxes(
     targetTenantId: batch.target_azure_tenant_id || "",
     sourceClientId: srcCreds.clientId || "",
     toolPath: cfg.toolPath,
-    mailboxes: pairs.map((p) => ({ sourceSmtp: p.sourceSmtp, targetSmtp: p.targetSmtp, options: p.options })),
+    // Screen 9 — the scheduler, the date range and the folder filter travel with the job so the
+    // copy actually honours them (a UI-only toggle never reaches tc-migrate).
+    ...runSettingsOf(batch),
+    mailboxes: pairs.map((p) => ({
+      sourceSmtp: p.sourceSmtp,
+      targetSmtp: p.targetSmtp,
+      options: { ...p.options, ...runSettingsOf(batch) },
+    })),
   });
 
   let res: Response;
@@ -261,7 +312,10 @@ export async function triggerEwsMailboxes(
     approval_request_id: approvalId,
     run_id: payload?.runId || runId,
     status: String(payload?.status || "queued").toLowerCase() === "running" ? "running" : "queued",
-    message: `EWS job accepted for ${pairs.length} mailbox(es) — tc-migrate is copying mailbox content on the migration host.`,
+    message:
+      batch.schedule_mode === "scheduled" && batch.scheduled_at
+        ? `EWS job accepted for ${pairs.length} mailbox(es) — scheduled to start at ${batch.scheduled_at} (UTC) on the migration host.`
+        : `EWS job accepted for ${pairs.length} mailbox(es) — tc-migrate is copying mailbox content on the migration host.`,
   });
   return { ok: true, job, message: job.message };
 }

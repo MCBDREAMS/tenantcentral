@@ -408,6 +408,15 @@ async function runBatch(base44, user, body) {
   if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
   const denied = await authorizeBatch(base44, user, batch);
   if (denied) return denied;
+  // A scheduled batch must not start before its time: the instant is handed to the host with
+  // the job, and an early in-app run is refused rather than silently ignoring the schedule.
+  if (batch.schedule_mode === 'scheduled' && batch.scheduled_at &&
+      new Date(batch.scheduled_at).getTime() > Date.now()) {
+    return Response.json({
+      error: `This batch is scheduled for ${new Date(batch.scheduled_at).toISOString()} and cannot run before then.`,
+      scheduled_at: batch.scheduled_at,
+    }, { status: 409 });
+  }
   const inputs = await loadBatchInputs(base44, batch);
   const selection = inputs.selection;
   const settings = inputs.copy_settings;
@@ -887,6 +896,17 @@ export default async function(req) {
         include_mailboxes: JSON.stringify(body.mailbox_scope?.include || []),
         exclude_mailboxes: JSON.stringify(body.mailbox_scope?.exclude || []),
         include_public_folders: !!body.mailbox_scope?.include_public_folders,
+        // Screen 8 pairs and the three required Screen 9 settings are stored on the batch so the
+        // copy (and the host payload built from this record) actually honours them.
+        mailbox_mappings: JSON.stringify(body.mailbox_mappings || []),
+        schedule_mode: body.settings?.scheduleMode === 'scheduled' ? 'scheduled' : 'immediate',
+        scheduled_at: body.settings?.scheduledAt || '',
+        time_filter_mode: body.settings?.timeFilterMode || 'all',
+        time_filter_start: body.settings?.timeFilterStart || '',
+        time_filter_end: body.settings?.timeFilterEnd || '',
+        folder_filter_mode: body.settings?.folderFilterMode || 'all',
+        include_folders: JSON.stringify(body.settings?.includeFolders || []),
+        exclude_folders: JSON.stringify(body.settings?.excludeFolders || []),
         payload_file_uri,
         status: 'planned', cursor: 0, incremental: !!body.incremental,
         progress: JSON.stringify({ done: 0, succeeded: 0, failed: 0, skipped: 0, total: (body.selection || []).length }),

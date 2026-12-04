@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 // One component serves the include picker, the exclude picker and the read-only
 // "what does All cover" preview.
 export default function MailboxPicker({
-  open, onOpenChange, title, mailboxes, selected = [], onConfirm, readOnly = false,
+  open, onOpenChange, title, mailboxes, selected = [], onConfirm, readOnly = false, single = false,
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(selected || []);
@@ -30,7 +30,7 @@ export default function MailboxPicker({
   }, [mailboxes, query]);
 
   const toggle = (smtp) =>
-    setPicked((p) => (p.includes(smtp) ? p.filter((s) => s !== smtp) : [...p, smtp]));
+    setPicked((p) => (single ? [smtp] : p.includes(smtp) ? p.filter((s) => s !== smtp) : [...p, smtp]));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
