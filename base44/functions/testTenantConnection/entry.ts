@@ -17,7 +17,7 @@ Deno.serve(async (req) => {
 
     // ── Test connection credentials ───────────────────────────────────────────
     // Credentials are never supplied by the caller: they resolve through the shared store
-    // (live SourceConnection from automatic registration, then the legacy tenant override).
+    // (the per-tenant override on the tenant record, then the global secret).
     if (action === "test_connection") {
       const { clientId: effectiveClientId, clientSecret: effectiveClientSecret } =
         await getTenantCreds(base44, tenant_id);

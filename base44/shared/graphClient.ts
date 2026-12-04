@@ -132,25 +132,12 @@ export async function graphGetBytes(token, path) {
 }
 
 // Look up the credentials for a tenant. Order of precedence:
-//   1. a live SourceConnection — automatic app registration (admin consent), where only the
-//      client id is stored and the secret comes from this app's environment,
-//   2. the legacy per-tenant override stored on the Tenant record (kept working as-is),
-//   3. the global secret.
-// Every transfer, inventory and portal function reads credentials through here, so the
-// automatic connection is the single path new source tenants take.
+//   1. the per-tenant override stored on the Tenant record,
+//   2. the global secret.
+// Every inventory and portal function reads credentials through here.
 export async function getTenantCreds(base44, azureTenantId) {
   let clientId = GLOBAL_CLIENT_ID;
   let clientSecret = GLOBAL_CLIENT_SECRET;
-  try {
-    const conns = await base44.asServiceRole.entities.SourceConnection.filter(
-      { azure_tenant_id: azureTenantId, status: "live" },
-      { sort: "-created_date", limit: 1 },
-    );
-    const conn = (Array.isArray(conns) ? conns : conns?.items || [])[0];
-    if (conn?.client_id) return { clientId: conn.client_id, clientSecret };
-  } catch (e) {
-    console.warn("[graphClient] source connection lookup failed:", e.message);
-  }
   try {
     const recs = await base44.asServiceRole.entities.Tenant.filter({ tenant_id: azureTenantId });
     const t = recs[0];

@@ -59,7 +59,7 @@ const navSections = [
   { group: "Protection", name: "Named Locations", icon: MapPin, page: "EntraNamedLocations" },
   { group: "Protection", name: "Directory Roles", icon: ShieldAlert, page: "EntraRoles" },
   { group: "Protection", name: "Compliance", icon: ShieldCheck, page: "EntraCompliance" },
-  { group: "Hybrid Management", name: "Hybrid Setup Analyzer", icon: GitMerge, page: "HybridSetupAnalyzer" },
+  { group: "Hybrid Management", name: "Hybrid Setup Analyzer", icon: GitMerge, page: "HybridSetupAnalyzer" }]
 
 },
 {

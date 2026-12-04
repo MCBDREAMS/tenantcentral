@@ -288,19 +288,10 @@ export default function Tenants() {
               </div>
               <div className="ml-7 space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  {false ? (
-                    <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">Automatic registration · live</Badge>
-                  ) : connectingConnection?.status === "pending_consent" ? (
-                    <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">Awaiting admin consent</Badge>
-                  ) : connectingTenant?.azure_client_id ? (
-                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px]">Legacy stored credentials</Badge>
+                  {connectingTenant?.azure_client_id ? (
+                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px]">Stored credentials</Badge>
                   ) : (
                     <Badge variant="outline" className="text-[10px]">Not connected</Badge>
-                  )}
-                  {connectingConnection?.verified_at && (
-                    <span className="text-muted-foreground">
-                      verified {new Date(connectingConnection.verified_at).toLocaleString()}
-                    </span>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
