@@ -169,6 +169,23 @@ export default function TcMigrateStatusPanel({ sourceTenant, targetTenant }) {
             Tenant IDs are shown for confirmation only — the external tool reads its own source/target configuration.
           </p>
 
+          {Array.isArray(data.steps) && data.steps.length > 0 && (
+            <div className="border rounded-lg divide-y">
+              {data.steps.map((s, i) => {
+                const ts = s.finishedAt || s.completedAt || s.startedAt || s.ts;
+                return (
+                  <div key={i} className="px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate">{s.name || s.label || s.step || `Step ${i + 1}`}</span>
+                    <span className="flex items-center gap-2 shrink-0 text-muted-foreground">
+                      {ts ? <span>{new Date(ts).toLocaleTimeString()}</span> : null}
+                      <span className="capitalize text-foreground">{s.status || ""}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {errors.length > 0 && (
             <div className="border border-destructive/30 rounded-lg divide-y divide-destructive/20">
               {errors.map((e, i) => (

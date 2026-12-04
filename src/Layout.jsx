@@ -41,6 +41,7 @@ const navSections = [
   { group: "Migration", name: "Tenant-to-Tenant Migration", icon: GitMerge, page: "TenantMigration" },
   { group: "Migration", name: "AD → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
   { group: "Migration", name: "GoDaddy Defederation", icon: Unlink, page: "GoDaddyDefederation" },
+  { group: "Migration", name: "EWS Migration Status", icon: Activity, page: "EwsMigrationStatus" },
   { group: "Deployment & Automation", name: "Deployment Plans", icon: GitBranch, page: "DeploymentPlans" },
   { group: "Deployment & Automation", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
   { group: "Deployment & Automation", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
