@@ -557,6 +557,11 @@ async function batchStatus(base44, user, body) {
       source_kind: batch.source_kind || 'm365', source_label: batch.source_label || '',
       source_tenant_name: batch.source_tenant_name, target_tenant_name: batch.target_tenant_name,
       workloads: batch.workloads, last_run_at: batch.last_run_at, incremental: !!batch.incremental,
+      error: batch.error || '', created_date: batch.created_date, updated_date: batch.updated_date,
+      dry_run: batch.dry_run_status && batch.dry_run_status !== 'none' ? {
+        status: batch.dry_run_status, at: batch.dry_run_at || null,
+        summary: JSON.parse(batch.dry_run_summary || '{}'), error: batch.dry_run_error || '',
+      } : null,
     },
     counts: { total: selection.length, succeeded, failed, skipped, done: succeeded + failed + skipped },
     current: currentIndex == null ? null : {
@@ -576,9 +581,14 @@ async function dryRun(base44, user, body) {
   if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
   const denied = await authorizeBatch(base44, user, batch);
   if (denied) return denied;
+  // Record the attempt before the first Graph call so an interrupted validation is still
+  // visible in the run history as "running" instead of leaving an older result in place.
+  await base44.entities.MigrationBatch.update(batch.id, {
+    dry_run_status: 'running', dry_run_at: nowISO(), dry_run_error: '',
+  }).catch(() => {});
   const inputs = await loadBatchInputs(base44, batch);
   const selection = inputs.selection;
-
+  try {
   // Validation only ever reads the target tenant, and an on-prem batch has no source tenant.
   const tgtCreds = await getTenantCreds(base44, batch.target_azure_tenant_id);
   const tgtToken = await getAccessToken(batch.target_azure_tenant_id, tgtCreds.clientId, tgtCreds.clientSecret);
@@ -672,7 +682,18 @@ async function dryRun(base44, user, body) {
     else if (r.status === 'warning') summary.warning++;
     else summary.blocked++;
   }
+  await base44.entities.MigrationBatch.update(batch.id, {
+    dry_run_status: 'completed', dry_run_at: nowISO(), dry_run_summary: JSON.stringify(summary),
+  }).catch(() => {});
   return Response.json({ success: true, dry_run: true, summary, results });
+  } catch (e) {
+    // A validation that cannot complete (credentials, Graph failure) belongs in the history
+    // too, so it is stored on the batch instead of only being returned as a 500.
+    await base44.entities.MigrationBatch.update(batch.id, {
+      dry_run_status: 'failed', dry_run_at: nowISO(), dry_run_error: e.message,
+    }).catch(() => {});
+    return Response.json({ error: e.message }, { status: 500 });
+  }
 }
 
 export default async function(req) {
@@ -842,16 +863,27 @@ export default async function(req) {
     // Scoped to the caller: platform admins see every batch, everyone else only their own.
     if (action === 'list_batches') {
       const query = user.role === 'admin' ? {} : { created_by_id: user.id };
-      const page = await base44.entities.MigrationBatch.filter(query, { sort: '-created_date', limit: 15 });
+      const limit = Math.min(Math.max(parseInt(body.limit, 10) || 40, 1), 100);
+      const page = await base44.entities.MigrationBatch.filter(query, { sort: '-created_date', limit });
       const batches = Array.isArray(page) ? page : (page.items || []);
       return Response.json({
         success: true,
+        // Everything the run history needs to show previous and current jobs in one list.
         batches: batches.map(b => {
           const meta = JSON.parse(b.progress || '{}');
+          const drySummary = JSON.parse(b.dry_run_summary || '{}');
           return {
             id: b.id, name: b.name, status: b.status, source_kind: b.source_kind || 'm365',
             source_tenant_name: b.source_tenant_name, target_tenant_name: b.target_tenant_name,
-            workloads: b.workloads, last_run_at: b.last_run_at, created_date: b.created_date,
+            source_azure_tenant_id: b.source_azure_tenant_id || '',
+            target_azure_tenant_id: b.target_azure_tenant_id || '',
+            workloads: b.workloads, cursor: b.cursor || 0, error: b.error || '',
+            last_run_at: b.last_run_at, created_date: b.created_date, updated_date: b.updated_date,
+            created_by: b.created_by || '',
+            dry_run: b.dry_run_status && b.dry_run_status !== 'none' ? {
+              status: b.dry_run_status, at: b.dry_run_at || null,
+              summary: drySummary, error: b.dry_run_error || '',
+            } : null,
             progress: { done: meta.done || 0, succeeded: meta.succeeded || 0, failed: meta.failed || 0, skipped: meta.skipped || 0, total: meta.total || 0 },
           };
         }),

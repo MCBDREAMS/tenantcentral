@@ -99,6 +99,30 @@
     "error": {
       "type": "string"
     },
+    "dry_run_status": {
+      "type": "string",
+      "enum": [
+        "none",
+        "running",
+        "completed",
+        "failed"
+      ],
+      "default": "none",
+      "description": "Outcome of the last validation (dry run) for this batch"
+    },
+    "dry_run_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the last dry run started"
+    },
+    "dry_run_summary": {
+      "type": "string",
+      "description": "JSON {total, ready, warning, blocked} from the last dry run"
+    },
+    "dry_run_error": {
+      "type": "string",
+      "description": "Failure message when the last dry run could not complete"
+    },
     "created_by": {
       "type": "string"
     }

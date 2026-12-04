@@ -20,7 +20,6 @@ import EnterpriseApplications from './pages/EnterpriseApplications';
 import DnsDomains from './pages/DnsDomains';
 import GrokConsole from './pages/GrokConsole';
 import CloudCopilot from './pages/CloudCopilot';
-import EwsMigrationStatus from './pages/EwsMigrationStatus';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { AnimatePresence, motion } from 'framer-motion';
 import React, { Suspense } from 'react';
@@ -89,7 +88,6 @@ const AnimatedRoutes = () => {
             <Route path="/DnsDomains" element={<LayoutWrapper currentPageName="DnsDomains"><DnsDomains /></LayoutWrapper>} />
             <Route path="/GrokConsole" element={<LayoutWrapper currentPageName="GrokConsole"><GrokConsole /></LayoutWrapper>} />
             <Route path="/CloudCopilot" element={<LayoutWrapper currentPageName="CloudCopilot"><CloudCopilot /></LayoutWrapper>} />
-            <Route path="/EwsMigrationStatus" element={<LayoutWrapper currentPageName="EwsMigrationStatus"><EwsMigrationStatus /></LayoutWrapper>} />
             <Route path="/register" element={<ClientRegister />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>

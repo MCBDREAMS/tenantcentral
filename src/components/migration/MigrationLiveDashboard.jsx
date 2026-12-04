@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Activity, Loader2, RefreshCw, FileDown } from "lucide-react";
+import { Activity, Loader2, RefreshCw, FileDown, History } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import LiveItemTable from "@/components/migration/LiveItemTable";
+import MigrationRunHistory from "@/components/migration/MigrationRunHistory";
 
 const STATUS_STYLE = {
   running: "bg-primary/10 text-primary border-primary/30",
@@ -10,6 +11,12 @@ const STATUS_STYLE = {
   completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
   failed: "bg-destructive/10 text-destructive border-destructive/30",
   planned: "bg-muted text-muted-foreground border-border",
+};
+
+const DRY_STYLE = {
+  completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  failed: "bg-destructive/10 text-destructive border-destructive/30",
+  running: "bg-primary/10 text-primary border-primary/30",
 };
 
 const KIND_LABEL = {
@@ -101,8 +108,8 @@ export default function MigrationLiveDashboard({ batchId, onSelectBatch, refresh
       <div className="bg-card border rounded-xl p-5">
         <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
           <div>
-            <h3 className="font-medium flex items-center gap-2"><Activity className="h-4 w-4 text-primary" />Live progress dashboard</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Open a batch to watch which accounts and mailboxes are processing.</p>
+            <h3 className="font-medium flex items-center gap-2"><Activity className="h-4 w-4 text-primary" />Migration run history</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Every migrationEngine run — previous and current. Open one to watch its live progress.</p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setNonce((n) => n + 1)}>
             <RefreshCw className="h-3.5 w-3.5 mr-1.5" />Refresh
@@ -114,29 +121,7 @@ export default function MigrationLiveDashboard({ batchId, onSelectBatch, refresh
         ) : batches.length === 0 ? (
           <p className="text-sm text-muted-foreground">No migration batch exists yet — create and start one below.</p>
         ) : (
-          <div className="divide-y border rounded-lg overflow-hidden">
-            {batches.map((b) => (
-              <button
-                key={b.id}
-                onClick={() => { setId(b.id); onSelectBatch?.(b.id); }}
-                className="w-full text-left px-3 py-2.5 hover:bg-muted/50 flex items-center gap-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium truncate">{b.name}</div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {b.source_tenant_name} → {b.target_tenant_name}
-                    {b.last_run_at ? ` · last pass ${new Date(b.last_run_at).toLocaleString()}` : ""}
-                  </div>
-                </div>
-                <span className="text-xs text-muted-foreground whitespace-nowrap">
-                  {b.progress?.succeeded || 0}/{b.progress?.total || b.progress?.done || 0}
-                </span>
-                <span className={`text-[11px] px-2 py-0.5 rounded-full border capitalize whitespace-nowrap ${STATUS_STYLE[b.status] || STATUS_STYLE.planned}`}>
-                  {b.status}
-                </span>
-              </button>
-            ))}
-          </div>
+          <MigrationRunHistory batches={batches} onSelect={(b) => { setId(b.id); onSelectBatch?.(b.id); }} />
         )}
       </div>
     );
@@ -170,6 +155,9 @@ export default function MigrationLiveDashboard({ batchId, onSelectBatch, refresh
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setId(null)} title="Back to run history">
+              <History className="h-3.5 w-3.5 mr-1.5" />All runs
+            </Button>
             {batch?.status === "running" && (
               <span className="text-xs text-emerald-600 flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />Live
@@ -202,6 +190,20 @@ export default function MigrationLiveDashboard({ batchId, onSelectBatch, refresh
           <Kpi label="Failed" value={failed} tone="text-destructive" />
           <Kpi label="Pending" value={Math.max(0, total - finished)} />
         </div>
+
+        {(batch?.dry_run || batch?.error) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {batch?.dry_run && (
+              <span className={`px-2 py-0.5 rounded-full border capitalize ${DRY_STYLE[batch.dry_run.status] || ""}`}>
+                Last dry run: {batch.dry_run.status}
+                {batch.dry_run.summary?.total ? ` · ${batch.dry_run.summary.ready || 0} ready / ${batch.dry_run.summary.warning || 0} warning / ${batch.dry_run.summary.blocked || 0} blocked` : ""}
+                {batch.dry_run.at ? ` · ${new Date(batch.dry_run.at).toLocaleString()}` : ""}
+              </span>
+            )}
+            {batch?.error && <span className="text-destructive break-words">Run error: {batch.error}</span>}
+            {batch?.dry_run?.error && <span className="text-destructive break-words">Dry run error: {batch.dry_run.error}</span>}
+          </div>
+        )}
 
         <div>
           <div className="flex justify-between text-xs text-muted-foreground mb-1">
