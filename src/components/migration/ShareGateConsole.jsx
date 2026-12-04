@@ -12,6 +12,7 @@ import MigrationMapping from "@/components/migration/MigrationMapping";
 import MigrationCopySettings from "@/components/migration/MigrationCopySettings";
 import MigrationRunConsole from "@/components/migration/MigrationRunConsole";
 import MigrationLiveDashboard from "@/components/migration/MigrationLiveDashboard";
+import EwsMailboxJobs from "@/components/migration/EwsMailboxJobs";
 import OnPremAgentPicker from "@/components/migration/OnPremAgentPicker";
 import OnPremSourceStep from "@/components/migration/OnPremSourceStep";
 import OnPremAccountsStep from "@/components/migration/OnPremAccountsStep";
@@ -411,6 +412,10 @@ export default function ShareGateConsole() {
           </Button>
         </div>
         <MigrationLiveDashboard />
+        {/* Mailbox content runs on the external EWS tool — its runs are listed here too. */}
+        <div className="mt-4">
+          <EwsMailboxJobs />
+        </div>
       </div>
       )}
 

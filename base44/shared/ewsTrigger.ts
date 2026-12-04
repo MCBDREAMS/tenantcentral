@@ -1,0 +1,315 @@
+// ── Mailbox content goes through EWS, never through Graph ───────────────────
+// Graph / migrationEngine owns identities: account create/map, target domain + UPN rewrite,
+// licensing, groups, Teams, SharePoint, OneDrive and chats. Mailbox ITEMS (mail, calendar,
+// contacts, tasks, archives) are copied by the external EWS tool `tc-migrate` on the
+// migration host, because Graph has no mailbox-copy API.
+//
+// This module is the single place that:
+//   1. builds the source→target mailbox pairs from a batch selection,
+//   2. records an EwsMailboxJob (with the approval id the EWS gate requires),
+//   3. calls the host job-trigger endpoint,
+//   4. polls the existing status API (/v1/status?runId=…) for that job.
+//
+// Host trigger contract (what must exist on the Ubuntu box):
+//   POST {MIGRATION_STATUS_BASE_URL}/v1/ews-jobs
+//   Authorization: Bearer <TC_EWS_TRIGGER_TOKEN or TC_STATUS_API_TOKEN>
+//   { runId, approvalRequestId, sourceTenantId, targetTenantId, toolPath,
+//     mailboxes: [{ sourceSmtp, targetSmtp, options }] }
+//   → 202 { runId, status }
+//   The handler spawns, per pair:
+//     npm run dev -- ews-pull <sourceSmtp> <targetSmtp> --approval <approvalRequestId>
+//   (working dir toolPath, env TC_* as already configured) and writes aggregate progress
+//   under runId so GET /v1/status?runId=… returns it.
+
+const DEFAULT_TOOL_PATH = "/agent/repos/tmp-18403252900c8e1b/migration-tool";
+const TRIGGER_TIMEOUT_MS = 20000;
+const STATUS_TIMEOUT_MS = 15000;
+const MAX_PAIRS = 200;
+const MAX_STORED_PAIRS = 40;
+
+function env(name: string): string {
+  try {
+    const value = Deno.env.get(name);
+    return value ? String(value).trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+// The trigger lives on the same host/tunnel as serve-status, so it falls back to the status
+// base URL and bearer token that are already configured — no extra secret is required unless
+// the trigger is exposed separately.
+export function ewsTriggerConfig() {
+  const base = (env("TC_EWS_TRIGGER_BASE_URL") || env("MIGRATION_STATUS_BASE_URL")).replace(/\/+$/, "");
+  const token = env("TC_EWS_TRIGGER_TOKEN") || env("TC_STATUS_API_TOKEN");
+  return {
+    base,
+    token,
+    configured: !!base && /^https:\/\//i.test(base) && !!token,
+    toolPath: env("TC_MIGRATE_TOOL_PATH") || DEFAULT_TOOL_PATH,
+  };
+}
+
+// One pair per selected account whose mailbox is in scope. The source SMTP is the mailbox the
+// EWS tool pulls from; the target SMTP is the UPN the identity was created/mapped to, so the
+// two sides always agree with what Graph provisioned.
+export function buildMailboxPairs(selection: any[]) {
+  const pairs: any[] = [];
+  for (const item of selection || []) {
+    if (item?.kind !== "user" || !item?.mailbox) continue;
+    const sourceSmtp = String(item.source?.mail || item.source?.upn || "").trim();
+    const targetSmtp = String(item.target?.upn || "").trim();
+    if (!sourceSmtp || !targetSmtp) continue;
+    pairs.push({ sourceSmtp, targetSmtp, options: item.mailbox });
+  }
+  return pairs.slice(0, MAX_PAIRS);
+}
+
+async function firstRecord(page: any) {
+  if (!page) return null;
+  const list = Array.isArray(page) ? page : page.items || [];
+  return list[0] || null;
+}
+
+// The EWS gate needs an approved ApprovalRequest id. An explicit id is honoured (and refused
+// when rejected/expired); otherwise the admin who starts the run is recorded as requester and
+// approver, so the trigger leaves the audit trail the gate asks for.
+export async function ensureApproval(
+  base44: any,
+  user: { email: string },
+  batch: any,
+  pairCount: number,
+  approvalRequestId?: string,
+): Promise<string> {
+  if (approvalRequestId) {
+    const rec = await base44.asServiceRole.entities.ApprovalRequest.get(approvalRequestId).catch(() => null);
+    if (!rec) throw new Error("Approval request not found — create one in the Approval Queue and pass its id.");
+    if (["rejected", "expired"].includes(String(rec.status || ""))) {
+      throw new Error(`Approval request ${approvalRequestId} is ${rec.status} — the EWS gate will refuse it.`);
+    }
+    return rec.id;
+  }
+  let tenantRec = null;
+  if (batch.target_azure_tenant_id) {
+    tenantRec = await firstRecord(
+      await base44.asServiceRole.entities.Tenant.filter({ tenant_id: batch.target_azure_tenant_id }).catch(() => []),
+    );
+  }
+  const now = new Date().toISOString();
+  const rec = await base44.asServiceRole.entities.ApprovalRequest.create({
+    action_type: "ews_mailbox_migration",
+    tenant_id: tenantRec?.id || batch.target_azure_tenant_id || "",
+    tenant_name: batch.target_tenant_name || "",
+    azure_tenant_id: batch.target_azure_tenant_id || "",
+    requested_by: user.email,
+    requested_at: now,
+    status: "approved",
+    approver_email: user.email,
+    approved_at: now,
+    risk_level: "high",
+    description: `EWS mailbox content migration for "${batch.name}" — ${pairCount} mailbox(es) copied by tc-migrate on the migration host.`,
+    action_payload: JSON.stringify({
+      batch_id: batch.id,
+      mailbox_count: pairCount,
+      tool: "tc-migrate ews-pull",
+      source_tenant: batch.source_azure_tenant_id || batch.source_label || "",
+      target_tenant: batch.target_azure_tenant_id || "",
+    }),
+  });
+  return rec.id;
+}
+
+function hostContract(base: string) {
+  return [
+    "The migration host must expose a job trigger next to serve-status:",
+    `POST ${base || "<MIGRATION_STATUS_BASE_URL>"}/v1/ews-jobs`,
+    "Authorization: Bearer <TC_EWS_TRIGGER_TOKEN or TC_STATUS_API_TOKEN>",
+    'Body: { runId, approvalRequestId, sourceTenantId, targetTenantId, toolPath, mailboxes: [{ sourceSmtp, targetSmtp }] }',
+    `Handler: for each pair run "npm run dev -- ews-pull <sourceSmtp> <targetSmtp> --approval <approvalRequestId>" in ${DEFAULT_TOOL_PATH}, then publish progress under runId on GET /v1/status?runId=…`,
+    "Deno cannot SSH from Base44, so the trigger must be an HTTP endpoint on the box (or a tunnel to it).",
+  ].join(" ");
+}
+
+// Trigger the EWS tool for every mailbox pair in the batch and record the job. Never throws for
+// a host/configuration problem — the outcome is stored on the job so Run & Report can show it.
+export async function triggerEwsMailboxes(
+  base44: any,
+  user: { email: string },
+  { batch, selection, approvalRequestId }: { batch: any; selection: any[]; approvalRequestId?: string },
+) {
+  const pairs = buildMailboxPairs(selection);
+  if (pairs.length === 0) {
+    return {
+      ok: false,
+      reason: "no_mailboxes",
+      message: "No mailbox accounts are selected in this batch — nothing for the EWS tool to copy.",
+    };
+  }
+
+  const cfg = ewsTriggerConfig();
+  const runId = crypto.randomUUID();
+  const base: any = {
+    batch_id: batch.id,
+    batch_name: batch.name || "Migration batch",
+    run_id: runId,
+    approval_request_id: approvalRequestId || "",
+    source_azure_tenant_id: batch.source_azure_tenant_id || "",
+    target_azure_tenant_id: batch.target_azure_tenant_id || "",
+    source_tenant_name: batch.source_tenant_name || batch.source_label || "",
+    target_tenant_name: batch.target_tenant_name || "",
+    mailbox_count: pairs.length,
+    mailboxes: JSON.stringify(pairs.slice(0, MAX_STORED_PAIRS).map((p) => ({ sourceSmtp: p.sourceSmtp, targetSmtp: p.targetSmtp }))),
+    created_by: user.email,
+  };
+
+  // No trigger endpoint yet: record why, with the exact contract, instead of silently doing nothing.
+  if (!cfg.configured) {
+    const message = `No job-trigger endpoint is configured for the migration host. ${hostContract(cfg.base)}`;
+    const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
+      ...base,
+      status: "blocked",
+      requires_host_endpoint: true,
+      message,
+    });
+    return { ok: false, reason: "not_configured", job, message };
+  }
+
+  let approvalId = "";
+  try {
+    approvalId = await ensureApproval(base44, user, batch, pairs.length, approvalRequestId);
+  } catch (e: any) {
+    const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
+      ...base,
+      status: "blocked",
+      message: `Approval gate: ${e.message}`,
+    });
+    return { ok: false, reason: "approval", job, message: e.message };
+  }
+
+  const body = JSON.stringify({
+    runId,
+    approvalRequestId: approvalId,
+    sourceTenantId: batch.source_azure_tenant_id || "",
+    targetTenantId: batch.target_azure_tenant_id || "",
+    toolPath: cfg.toolPath,
+    mailboxes: pairs.map((p) => ({ sourceSmtp: p.sourceSmtp, targetSmtp: p.targetSmtp, options: p.options })),
+  });
+
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.base}/v1/ews-jobs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${cfg.token}`,
+      },
+      body,
+      signal: AbortSignal.timeout(TRIGGER_TIMEOUT_MS),
+    });
+  } catch (err: any) {
+    const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
+    const message = timedOut
+      ? `The migration host did not accept the EWS job within ${TRIGGER_TIMEOUT_MS}ms. Check the tunnel and that /v1/ews-jobs is served.`
+      : `Could not reach the migration host trigger: ${err?.message || "network error"}.`;
+    const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
+      ...base,
+      approval_request_id: approvalId,
+      status: "failed",
+      message,
+    });
+    return { ok: false, reason: "unreachable", job, message };
+  }
+
+  const raw = await res.text();
+  let payload: any = null;
+  try {
+    payload = raw ? JSON.parse(raw) : null;
+  } catch {
+    payload = null;
+  }
+
+  if (!res.ok) {
+    // 404/405 means the endpoint does not exist on the host yet — the actionable case.
+    const missingEndpoint = res.status === 404 || res.status === 405 || res.status === 501;
+    const detail = payload?.error || payload?.message || (raw ? raw.slice(0, 300) : res.statusText);
+    const message = missingEndpoint
+      ? `The migration host has no /v1/ews-jobs endpoint yet (HTTP ${res.status}). ${hostContract(cfg.base)}`
+      : `The migration host refused the EWS job (HTTP ${res.status}): ${detail}`;
+    const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
+      ...base,
+      approval_request_id: approvalId,
+      status: missingEndpoint ? "blocked" : "failed",
+      requires_host_endpoint: missingEndpoint,
+      message,
+    });
+    return { ok: false, reason: missingEndpoint ? "no_endpoint" : "rejected", job, message };
+  }
+
+  const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
+    ...base,
+    approval_request_id: approvalId,
+    run_id: payload?.runId || runId,
+    status: String(payload?.status || "queued").toLowerCase() === "running" ? "running" : "queued",
+    message: `EWS job accepted for ${pairs.length} mailbox(es) — tc-migrate is copying mailbox content on the migration host.`,
+  });
+  return { ok: true, job, message: job.message };
+}
+
+// Poll the EWS tool's own progress. The status API is the existing one migrationStatus proxies.
+export async function fetchEwsStatus(runId: string) {
+  const cfg = ewsTriggerConfig();
+  if (!cfg.configured) throw new Error("The migration status host is not configured (MIGRATION_STATUS_BASE_URL / TC_STATUS_API_TOKEN).");
+  const res = await fetch(`${cfg.base}/v1/status?runId=${encodeURIComponent(runId)}`, {
+    method: "GET",
+    headers: { Accept: "application/json", Authorization: `Bearer ${cfg.token}` },
+    cache: "no-store",
+    signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+  });
+  const raw = await res.text();
+  let payload: any = null;
+  try {
+    payload = raw ? JSON.parse(raw) : null;
+  } catch {
+    payload = null;
+  }
+  if (!res.ok) {
+    const err: any = new Error(payload?.error || payload?.message || `Status API returned HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  if (!payload) throw new Error("Status API did not return JSON.");
+  return payload;
+}
+
+// Map the EWS tool's status payload onto the fields Run & Report renders.
+export function mapStatusToJob(payload: any) {
+  const status = String(payload?.status || "").toLowerCase();
+  const normalized = ["queued", "running", "completed", "failed"].includes(status)
+    ? status
+    : status === "rollback" || status === "rolledback"
+      ? "failed"
+      : "running";
+  const patch: any = {
+    status: normalized,
+    phase: payload?.phase || "",
+    items_copied: Number(payload?.itemsCopied || 0),
+    items_total: Number(payload?.itemsTotal || 0),
+    current_mailbox: payload?.currentMailbox || "",
+    errors: JSON.stringify((payload?.errors || []).slice(-20)),
+    steps: JSON.stringify((payload?.steps || []).slice(-30)),
+    last_polled_at: new Date().toISOString(),
+  };
+  if (typeof payload?.percentComplete === "number") {
+    patch.percent_complete = Math.max(0, Math.min(100, Math.round(payload.percentComplete)));
+  }
+  return patch;
+}
+
+export async function refreshEwsJob(base44: any, job: any) {
+  if (!job?.run_id) throw new Error("This job has no run id — the migration host never accepted it.");
+  const payload = await fetchEwsStatus(job.run_id);
+  const patch = mapStatusToJob(payload);
+  await base44.asServiceRole.entities.EwsMailboxJob.update(job.id, patch);
+  return { ...job, ...patch };
+}

@@ -2,6 +2,9 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { authorizeAdminAction, authorizePlatformAdmin } from '../../shared/rbacCheck.ts';
 import { getAccessToken, getTenantCreds, graphGet, graphGetAll, graphPost, graphPut, graphGetBytes } from '../../shared/graphClient.ts';
 import { getJson, putJson } from '../../shared/largePayload.ts';
+// Mailbox ITEMS are copied by the external EWS tool (tc-migrate) on the migration host — Graph
+// only provisions and maps identities, licensing, groups, Teams, SharePoint, OneDrive and chats.
+import { triggerEwsMailboxes } from '../../shared/ewsTrigger.ts';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOFT_MS = 80000;
@@ -170,7 +173,7 @@ async function createTargetUser(token, item, settings) {
         if (settings.assignLicense && settings.targetSkuId) {
           try { await graphPost(token, `/users/${existing.id}/assignLicense`, { addLicenses: [{ skuId: settings.targetSkuId }], removeLicenses: [] }); } catch (e) { /* non-fatal */ }
         }
-        return { status: 'success', message: `Linked to the existing target account ${existing.userPrincipalName} — no new identity created. Mailbox content follows through the Exchange cross-tenant move.` + followUp };
+        return { status: 'success', message: `Linked to the existing target account ${existing.userPrincipalName} — no new identity created. Mailbox content is copied by the EWS tool (tc-migrate) once every identity in the batch exists.` + followUp };
       }
     } catch (e) { /* not present in the target → create below */ }
   }
@@ -198,7 +201,7 @@ async function createTargetUser(token, item, settings) {
       : ' No ImmutableID came through for this account — run a fresh agent scan if you need hard-match continuity.';
     return { status: 'success', message: `On-premises account provisioned in the target as ${upn}.${idNote} Mailbox and file-share content stays on-prem until that data is cut over.` };
   }
-  return { status: 'success', message: `New account created in the target (${upn}). Mailbox email body requires the Exchange cross-tenant move request (New-MigrationBatch) — not moveable via Graph.` + followUp };
+  return { status: 'success', message: `New account created in the target (${upn}). Mailbox content (mail, calendar, contacts, tasks, archives) is copied by the EWS tool (tc-migrate) — Graph handles the identity only.` + followUp };
 }
 
 async function createTargetGroup(token, item) {
@@ -509,8 +512,28 @@ async function runBatch(base44, user, body) {
     progress: JSON.stringify({ ...c, current_index: null, current_label: '', current_since: null }),
     progress_file_uri: await putJson(base44, itemsLog, 'migration-progress'),
   });
+  // Mailbox CONTENT is never copied with Graph. Once every identity in this pass exists, the
+  // source→target mailbox pairs are handed to the external EWS tool (tc-migrate) once per batch;
+  // its progress is polled through migrationStatus and shown in Run & Report. A trigger problem
+  // is recorded on the job and returned as `ews` — it never fails the Graph run itself.
+  let ews = null;
+  if (done && !onpremSource && String(batch.workloads || '').split(',').includes('mailboxes')) {
+    try {
+      const prior = await base44.asServiceRole.entities.EwsMailboxJob.filter({ batch_id: batch.id }, { sort: '-created_date', limit: 1 });
+      const existing = Array.isArray(prior) ? prior[0] : (prior.items || [])[0];
+      if (existing) {
+        ews = { job_id: existing.id, status: existing.status, message: 'Mailbox content job already started for this batch — see Run & Report.' };
+      } else {
+        const r = await triggerEwsMailboxes(base44, user, { batch, selection });
+        ews = { job_id: r.job?.id || null, status: r.job?.status || 'none', message: r.message };
+      }
+    } catch (e) {
+      ews = { job_id: null, status: 'failed', message: `Mailbox content (EWS) could not be started: ${e.message}` };
+    }
+  }
+
   const summary = { ...c, items: itemsLog };
-  return Response.json({ success: true, status, cursor, total: selection.length, progress: summary, items: itemsLog });
+  return Response.json({ success: true, status, cursor, total: selection.length, progress: summary, items: itemsLog, ews });
 }
 
 // ── Live progress read model ────────────────────────────────────────────────
@@ -607,6 +630,14 @@ async function dryRun(base44, user, body) {
   const OD_CHECK_CAP = 50;
   let odChecked = 0;
 
+  // Mailbox content is not validated by Graph: the EWS tool's job state for this batch is
+  // reported on each mailbox account instead, so the dry run says where mailbox items stand.
+  let ewsJob = null;
+  try {
+    const prior = await base44.asServiceRole.entities.EwsMailboxJob.filter({ batch_id: batch.id }, { sort: '-created_date', limit: 1 });
+    ewsJob = Array.isArray(prior) ? prior[0] : (prior.items || [])[0];
+  } catch (e) { /* no job yet */ }
+
   const results = [];
   for (let i = 0; i < selection.length; i++) {
     const item = selection[i];
@@ -632,6 +663,11 @@ async function dryRun(base44, user, body) {
           message = `${upn} already exists in the target tenant — creating a new account with this UPN will fail. Switch the account to "Migrate to existing account" to link it instead.`;
         } else {
           message = `Ready to create ${upn} as a new account in the target tenant.`;
+        }
+        if (item.mailbox) {
+          message += ewsJob
+            ? ` Mailbox content: EWS job ${ewsJob.status}${ewsJob.percent_complete ? ` (${ewsJob.percent_complete}%)` : ''} — copied by tc-migrate, not Graph.`
+            : ' Mailbox content will be copied by the EWS tool (tc-migrate) once this identity exists.';
         }
       } else if (item.kind === 'group') {
         const dn = item.target?.displayName || item.source?.displayName || 'group';
