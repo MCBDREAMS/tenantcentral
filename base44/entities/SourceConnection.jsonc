@@ -1,0 +1,116 @@
+{
+  "name": "SourceConnection",
+  "type": "object",
+  "properties": {
+    "azure_tenant_id": {
+      "type": "string",
+      "description": "Azure tenant GUID of the connected source Microsoft 365 tenant"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Primary domain used to resolve the tenant"
+    },
+    "display_name": {
+      "type": "string",
+      "description": "Organisation display name read from Graph after consent"
+    },
+    "tenant_record_id": {
+      "type": "string",
+      "description": "Tenant record this connection belongs to"
+    },
+    "auth_method": {
+      "type": "string",
+      "enum": [
+        "admin_consent",
+        "legacy_manual"
+      ],
+      "enumColors": [
+        "blue",
+        "gray"
+      ],
+      "default": "admin_consent",
+      "description": "admin_consent = automatic registration; legacy_manual = credentials stored on the Tenant record before this flow existed"
+    },
+    "client_id": {
+      "type": "string",
+      "description": "Application (client) ID of the multi-tenant registration consented in this tenant. The secret itself is never stored here."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending_consent",
+        "live",
+        "failed"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "pending_consent"
+    },
+    "consent_url": {
+      "type": "string",
+      "description": "Admin consent URL the tenant's Global Administrator opens"
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "verified_domains": {
+      "type": "string",
+      "description": "JSON array of verified domain names in the source tenant"
+    },
+    "permissions_summary": {
+      "type": "string",
+      "description": "Result of the post-consent Graph permission check"
+    },
+    "last_error": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "azure_tenant_id",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "created_by_id": "{{user.id}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "created_by_id": "{{user.id}}"
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,8 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.20';
 import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
-
-const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
-const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
+import { getTenantCreds } from '../../shared/graphClient.ts';
 
 Deno.serve(async (req) => {
   try {
@@ -11,17 +9,18 @@ Deno.serve(async (req) => {
     if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await req.json();
-    const { action, tenant_id, client_id, client_secret, link_user_email, tenant_record_id } = body;
+    const { action, tenant_id, link_user_email, tenant_record_id } = body;
 
     // ── Authorization: connection tests reveal org/tenant info — require admin/scoped role ──
     const denied = await authorizeAdminAction(base44, user, [tenant_id]);
     if (denied) return denied;
 
-    const effectiveClientId = client_id || GLOBAL_CLIENT_ID;
-    const effectiveClientSecret = client_secret || GLOBAL_CLIENT_SECRET;
-
     // ── Test connection credentials ───────────────────────────────────────────
+    // Credentials are never supplied by the caller: they resolve through the shared store
+    // (live SourceConnection from automatic registration, then the legacy tenant override).
     if (action === "test_connection") {
+      const { clientId: effectiveClientId, clientSecret: effectiveClientSecret } =
+        await getTenantCreds(base44, tenant_id);
       const url = `https://login.microsoftonline.com/${tenant_id}/oauth2/v2.0/token`;
       const tokenRes = await fetch(url, {
         method: "POST",
