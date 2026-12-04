@@ -15,7 +15,9 @@ export async function buildSharepointInventory(token, top = 50) {
   // ── All sites (follow pagination) ──────────────────────────────────────────
   let rawSites = [];
   try {
-    rawSites = await graphGetAll(token, `https://graph.microsoft.com/v1.0/sites/root/sites?$select=id,displayName,webUrl,description,createdDateTime,lastModifiedDateTime,isPersonal,siteCollection&$top=999`);
+    // `isPersonal` cannot be selected on the /sites collection (Graph 400 "Could not find the
+    // property named 'isPersonal'"); personal sites are identified by their -my.sharepoint.com host.
+    rawSites = await graphGetAll(token, `https://graph.microsoft.com/v1.0/sites/root/sites?$select=id,displayName,webUrl,description,createdDateTime,lastModifiedDateTime,siteCollection&$top=999`);
   } catch (e) {
     result.warnings.push(`sites: ${e.message}`);
     try {
@@ -36,7 +38,7 @@ export async function buildSharepointInventory(token, top = 50) {
     description: s.description,
     createdDateTime: s.createdDateTime,
     lastModifiedDateTime: s.lastModifiedDateTime,
-    isPersonal: s.isPersonal,
+    isPersonal: String(s.webUrl || '').toLowerCase().includes('-my.sharepoint.com'),
     siteCollection: s.siteCollection?.hostname || null,
   }));
   result.siteCount = result.sites.length;

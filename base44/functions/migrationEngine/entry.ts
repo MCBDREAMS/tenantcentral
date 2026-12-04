@@ -59,8 +59,12 @@ async function listSourceObjects(token, workload, top) {
     return drives.filter(r => r.status === 'fulfilled' && r.value.driveId).map(r => r.value);
   }
   if (workload === 'sharepoint') {
-    const s = await graphGetAll(token, `/sites/root/sites?$select=id,displayName,webUrl,description,createdDateTime,lastModifiedDateTime,isPersonal&$top=999`);
-    return s.filter(x => !x.isPersonal).map(x => ({
+    // `isPersonal` is not a selectable property on the /sites collection — asking for it makes
+    // Graph return 400 "Could not find the property named 'isPersonal'". Personal (OneDrive)
+    // sites are excluded by host instead: they always live on the tenant's -my.sharepoint.com
+    // host, which is the supported way to tell them apart in a site listing.
+    const s = await graphGetAll(token, `/sites/root/sites?$select=id,displayName,webUrl,description,createdDateTime,lastModifiedDateTime&$top=999`);
+    return s.filter(x => !String(x.webUrl || '').toLowerCase().includes('-my.sharepoint.com')).map(x => ({
       id: x.id, displayName: x.displayName, webUrl: x.webUrl, description: x.description, createdDateTime: x.createdDateTime,
     }));
   }
