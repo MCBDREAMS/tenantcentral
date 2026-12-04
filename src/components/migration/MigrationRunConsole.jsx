@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import MigrationLiveDashboard from "@/components/migration/MigrationLiveDashboard";
+import TcMigrateStatusPanel from "@/components/migration/TcMigrateStatusPanel";
 
 function buildSelection(workloads, selection, userMapping, groupMapping, userConfig = {}, chatConfig = {}, settings = {}) {
   const items = [];
@@ -233,6 +234,8 @@ export default function MigrationRunConsole({
       </div>
 
       <MigrationLiveDashboard batchId={batchId} onSelectBatch={setBatchId} refreshKey={running} />
+
+      <TcMigrateStatusPanel sourceTenant={sourceTenant} targetTenant={targetTenant} />
 
       {dryResults && (
         <div className="bg-card border rounded-xl p-5">
