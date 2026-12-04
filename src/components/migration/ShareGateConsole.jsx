@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { ArrowRightLeft, Check, ChevronsRight, Server, Terminal } from "lucide-react";
+import { Activity, ArrowRightLeft, Check, ChevronsRight, Server, Terminal } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useRbac } from "@/components/shared/useRbac";
 import PageHeader from "@/components/shared/PageHeader";
@@ -11,6 +11,7 @@ import MigrationAccountsStep from "@/components/migration/MigrationAccountsStep"
 import MigrationMapping from "@/components/migration/MigrationMapping";
 import MigrationCopySettings from "@/components/migration/MigrationCopySettings";
 import MigrationRunConsole from "@/components/migration/MigrationRunConsole";
+import MigrationLiveDashboard from "@/components/migration/MigrationLiveDashboard";
 import OnPremAgentPicker from "@/components/migration/OnPremAgentPicker";
 import OnPremSourceStep from "@/components/migration/OnPremSourceStep";
 import OnPremAccountsStep from "@/components/migration/OnPremAccountsStep";
@@ -52,7 +53,7 @@ export default function ShareGateConsole() {
   // RBAC-scoped tenant list (source AND target are chosen from tenants this user may manage).
   const tenants = useMemo(() => filterTenants(allTenants) || [], [allTenants, rbac]);
 
-  const [view, setView] = useState("wizard"); // "wizard" | "ps" — the PS session keeps its transcript
+  const [view, setView] = useState("wizard"); // "wizard" | "report" | "ps" — the PS session keeps its transcript
   const [step, setStep] = useState(0);
   const [sourceMode, setSourceMode] = useState("m365"); // "m365" | "onprem"
   const [onpremScan, setOnpremScan] = useState(null); // AdAgentScan summary chosen as the source
@@ -174,6 +175,14 @@ export default function ShareGateConsole() {
           }`}
         >
           <ArrowRightLeft className="h-3.5 w-3.5" />Migration console
+        </button>
+        <button
+          onClick={() => setView("report")}
+          className={`px-3 py-1.5 text-sm border-l flex items-center gap-1.5 ${
+            view === "report" ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted"
+          }`}
+        >
+          <Activity className="h-3.5 w-3.5" />Run &amp; Report
         </button>
         <button
           onClick={() => setView("ps")}
@@ -388,6 +397,22 @@ export default function ShareGateConsole() {
         )}
       </div>
       </div>
+
+      {/* Run & Report tab — history and live progress without walking the wizard steps */}
+      {view === "report" && (
+      <div>
+        <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
+          <p className="text-sm text-muted-foreground">
+            Every migration run — previous and current — with status, timestamps and errors. Open one to watch its
+            live progress; no wizard steps required.
+          </p>
+          <Button variant="outline" onClick={() => { setView("wizard"); setStep(0); }}>
+            <ArrowRightLeft className="h-4 w-4 mr-2" />Start new migration
+          </Button>
+        </div>
+        <MigrationLiveDashboard />
+      </div>
+      )}
 
       <div className={view === "ps" ? "" : "hidden"}>
         <PowerShellConsole sourceTenant={sourceTenant} targetTenant={targetTenant} />
