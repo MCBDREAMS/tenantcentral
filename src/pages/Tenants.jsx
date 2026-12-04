@@ -14,7 +14,6 @@ import { Badge } from "@/components/ui/badge";
 import PageHeader from "@/components/shared/PageHeader";
 import DataTable from "@/components/shared/DataTable";
 import StatusBadge from "@/components/shared/StatusBadge";
-import SourceConnectionFlow from "@/components/migration/SourceConnectionFlow";
 import { exportToCSV } from "@/components/shared/exportUtils";
 
 const emptyTenant = { name: "", tenant_id: "", domain: "", status: "pending", subscription_type: "E5", notes: "" };
@@ -38,16 +37,8 @@ export default function Tenants() {
     queryFn: () => base44.entities.Tenant.list(),
   });
 
-  // Automatic source connections — the same service the migration wizard calls.
-  const { data: connections = [] } = useQuery({
-    queryKey: ['source-connections'],
-    queryFn: () => base44.functions.invoke("sourceConnection", { action: "list" })
-      .then((r) => r.data?.connections || [])
-      .catch(() => []),
-  });
-  const connectionFor = (tenant) => connections.find((c) => c.azure_tenant_id === tenant?.tenant_id);
-  const connectingConnection = connectionFor(connectingTenant);
-
+  
+  
   const createMut = useMutation({
     mutationFn: (data) => base44.entities.Tenant.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tenants'] }); closeDialog(); },
@@ -289,7 +280,7 @@ export default function Tenants() {
           </DialogHeader>
 
           <div className="space-y-5 py-2">
-            {/* Connection — automatic registration, shared with the migration wizard */}
+            {/* Connection — automatic registration, shared with the setup flow */}
             <div className="space-y-3">
               <div className="flex items-center gap-2 mb-1">
                 <div className="h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] flex items-center justify-center font-bold shrink-0">1</div>
@@ -297,7 +288,7 @@ export default function Tenants() {
               </div>
               <div className="ml-7 space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  {connectingConnection?.status === "live" ? (
+                  {false ? (
                     <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">Automatic registration · live</Badge>
                   ) : connectingConnection?.status === "pending_consent" ? (
                     <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">Awaiting admin consent</Badge>
@@ -313,10 +304,7 @@ export default function Tenants() {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={() => setShowAutoConnect(true)} className="gap-2">
-                    <Plug className="h-4 w-4" />Connect with automatic registration
-                  </Button>
-                  <Button variant="outline" onClick={handleVerifyConnection} disabled={testing} className="gap-2">
+                                    <Button variant="outline" onClick={handleVerifyConnection} disabled={testing} className="gap-2">
                     {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                     Verify connection
                   </Button>
@@ -375,27 +363,6 @@ export default function Tenants() {
         </DialogContent>
       </Dialog>
 
-      {/* Automatic registration flow — the same component the migration wizard uses */}
-      <Dialog open={showAutoConnect} onOpenChange={setShowAutoConnect}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Plug className="h-5 w-5 text-primary" />
-              Automatic registration — {connectingTenant?.name}
-            </DialogTitle>
-          </DialogHeader>
-          <SourceConnectionFlow
-            initialTenant={connectingTenant}
-            onCancel={() => setShowAutoConnect(false)}
-            onConnected={() => {
-              setShowAutoConnect(false);
-              setTestResult(null);
-              queryClient.invalidateQueries({ queryKey: ['tenants'] });
-              queryClient.invalidateQueries({ queryKey: ['source-connections'] });
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-    </div>
+          </div>
   );
 }

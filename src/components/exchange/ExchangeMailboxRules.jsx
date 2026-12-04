@@ -43,7 +43,7 @@ function csvRowToRule(row) {
 }
 
 const SAMPLE_CSV = `user_email,rule_name,from_contains,subject_contains,body_contains,from_address,action,action_value,enabled,sequence
-john@company.com,Mark Newsletters Read,,Newsletter,,,markAsRead,,true,1
+john@company.com,Mark Bulletin Read,,Bulletin,,,markAsRead,,true,1
 jane@company.com,Delete Junk Mail,spam@evil.com,,,,delete,,true,2
 admin@company.com,Forward Reports,,,Report,,,forwardTo,manager@company.com,true,3`;
 

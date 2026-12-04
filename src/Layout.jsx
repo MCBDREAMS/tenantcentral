@@ -32,15 +32,12 @@ const navSections = [
 
 },
 {
-  label: "Migrations and AI Assistants",
+  label: "AI Assistants",
   section: null,
   items: [
-  { group: "Assistants", name: "Cloud Admin Copilot", icon: CloudCog, page: "CloudCopilot" },
   { group: "Assistants", name: "Grok Console", icon: Sparkles, page: "GrokConsole" },
   { group: "Assistants", name: "Intune AI Assistant", icon: Bot, page: "IntuneAssistant" },
-  { group: "Migration", name: "Tenant-to-Tenant Migration", icon: GitMerge, page: "TenantMigration" },
-  { group: "Migration", name: "AD → Intune Migration", icon: GitBranch, page: "IntuneAdiMigration" },
-  { group: "Migration", name: "GoDaddy Defederation", icon: Unlink, page: "GoDaddyDefederation" },
+  { group: "Operations", name: "GoDaddy Defederation", icon: Unlink, page: "GoDaddyDefederation" },
   { group: "Deployment & Automation", name: "Deployment Plans", icon: GitBranch, page: "DeploymentPlans" },
   { group: "Deployment & Automation", name: "Starter Kit", icon: Rocket, page: "IntuneStarterKit" },
   { group: "Deployment & Automation", name: "Remote PS Console", icon: Terminal, page: "RemotePSConsole" },
@@ -63,7 +60,6 @@ const navSections = [
   { group: "Protection", name: "Directory Roles", icon: ShieldAlert, page: "EntraRoles" },
   { group: "Protection", name: "Compliance", icon: ShieldCheck, page: "EntraCompliance" },
   { group: "Hybrid Management", name: "Hybrid Setup Analyzer", icon: GitMerge, page: "HybridSetupAnalyzer" },
-  { group: "Hybrid Management", name: "AD → Entra ID Migration", icon: GitMerge, page: "AdUserMigration" }]
 
 },
 {

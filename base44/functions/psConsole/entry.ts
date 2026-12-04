@@ -5,7 +5,7 @@ import { getAccessToken, getTenantCreds, graphGet, graphGetAll, graphPatch } fro
 /**
  * CloudCommand — PowerShell session backend.
  *
- * The migration console runs the cmdlets that CAN be executed against Microsoft 365
+ * The transfer console runs the cmdlets that CAN be executed against Microsoft 365
  * from the cloud here (Graph equivalent), and hands the user a ready-to-run
  * Exchange Online / on-premises PowerShell script for everything that cannot be
  * driven from a web app (delegate permissions, PST export, mailbox type changes).
@@ -13,7 +13,7 @@ import { getAccessToken, getTenantCreds, graphGet, graphGetAll, graphPatch } fro
  * Supported actions:
  *   connect             - validate the session token and return tenant identity
  *   get_user            - identity snapshot of one account
- *   set_immutable_id    - stamp onPremisesImmutableId (hybrid / staged migration)
+ *   set_immutable_id    - stamp onPremisesImmutableId (hybrid / staged transfer)
  *   reset_password      - issue a temporary password
  *   set_enabled         - enable / disable an account at cutover
  *   get_domains         - verified domains with their authentication type

@@ -14,8 +14,7 @@
         "mass_remediate",
         "push_script",
         "restart_device",
-        "disable_user",
-        "ews_mailbox_migration"
+        "disable_user"
       ],
       "description": "Type of action requiring approval"
     },

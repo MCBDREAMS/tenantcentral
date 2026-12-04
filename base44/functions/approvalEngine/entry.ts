@@ -3,7 +3,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 // The approval gate used by three callers:
 //   - the Approval Queue page and the sidebar badge (approve / reject / count_pending)
 //   - the scheduled "Expire Stale Approval Requests" workflow (expire_stale)
-//   - tc-migrate on the migration host, which refuses mailbox copy unless the id it was given
+//   - tc-migrate on the transfer host, which refuses mailbox copy unless the id it was given
 //     is approved and not expired (validate)
 const ADMIN_ACTIONS = new Set(['approve', 'reject', 'expire_stale']);
 

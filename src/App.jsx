@@ -8,18 +8,14 @@ import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import ClientRegister from './pages/ClientRegister';
 import IntuneStarterKit from './pages/IntuneStarterKit';
-import IntuneAdiMigration from './pages/IntuneAdiMigration';
 import AppHealthCheck from './pages/AppHealthCheck';
-import AdUserMigration from './pages/AdUserMigration';
 import IntuneAssistant from './pages/IntuneAssistant';
 import TenantHealthOverview from './pages/TenantHealthOverview';
 import GoDaddyDefederation from './pages/GoDaddyDefederation';
-import TenantMigration from './pages/TenantMigration';
 import OrganizationalProfile from './pages/OrganizationalProfile';
 import EnterpriseApplications from './pages/EnterpriseApplications';
 import DnsDomains from './pages/DnsDomains';
 import GrokConsole from './pages/GrokConsole';
-import CloudCopilot from './pages/CloudCopilot';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { AnimatePresence, motion } from 'framer-motion';
 import React, { Suspense } from 'react';
@@ -76,18 +72,14 @@ const AnimatedRoutes = () => {
               />
             ))}
             <Route path="/IntuneStarterKit" element={<LayoutWrapper currentPageName="IntuneStarterKit"><IntuneStarterKit /></LayoutWrapper>} />
-            <Route path="/IntuneAdiMigration" element={<LayoutWrapper currentPageName="IntuneAdiMigration"><IntuneAdiMigration /></LayoutWrapper>} />
             <Route path="/AppHealthCheck" element={<LayoutWrapper currentPageName="AppHealthCheck"><AppHealthCheck /></LayoutWrapper>} />
-            <Route path="/AdUserMigration" element={<LayoutWrapper currentPageName="AdUserMigration"><AdUserMigration /></LayoutWrapper>} />
             <Route path="/IntuneAssistant" element={<LayoutWrapper currentPageName="IntuneAssistant"><IntuneAssistant /></LayoutWrapper>} />
             <Route path="/TenantHealthOverview" element={<LayoutWrapper currentPageName="TenantHealthOverview"><TenantHealthOverview /></LayoutWrapper>} />
             <Route path="/GoDaddyDefederation" element={<LayoutWrapper currentPageName="GoDaddyDefederation"><GoDaddyDefederation /></LayoutWrapper>} />
-            <Route path="/TenantMigration" element={<LayoutWrapper currentPageName="TenantMigration"><TenantMigration /></LayoutWrapper>} />
             <Route path="/OrganizationalProfile" element={<LayoutWrapper currentPageName="OrganizationalProfile"><OrganizationalProfile /></LayoutWrapper>} />
             <Route path="/EnterpriseApplications" element={<LayoutWrapper currentPageName="EnterpriseApplications"><EnterpriseApplications /></LayoutWrapper>} />
             <Route path="/DnsDomains" element={<LayoutWrapper currentPageName="DnsDomains"><DnsDomains /></LayoutWrapper>} />
             <Route path="/GrokConsole" element={<LayoutWrapper currentPageName="GrokConsole"><GrokConsole /></LayoutWrapper>} />
-            <Route path="/CloudCopilot" element={<LayoutWrapper currentPageName="CloudCopilot"><CloudCopilot /></LayoutWrapper>} />
             <Route path="/register" element={<ClientRegister />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>

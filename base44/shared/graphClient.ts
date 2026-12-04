@@ -136,7 +136,7 @@ export async function graphGetBytes(token, path) {
 //      client id is stored and the secret comes from this app's environment,
 //   2. the legacy per-tenant override stored on the Tenant record (kept working as-is),
 //   3. the global secret.
-// Every migration, inventory and portal function reads credentials through here, so the
+// Every transfer, inventory and portal function reads credentials through here, so the
 // automatic connection is the single path new source tenants take.
 export async function getTenantCreds(base44, azureTenantId) {
   let clientId = GLOBAL_CLIENT_ID;
