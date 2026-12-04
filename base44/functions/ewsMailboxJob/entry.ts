@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { authorizeAdminAction, authorizePlatformAdmin } from '../../shared/rbacCheck.ts';
 import { getJson } from '../../shared/largePayload.ts';
-import { triggerEwsMailboxes, refreshEwsJob, ewsTriggerConfig } from '../../shared/ewsTrigger.ts';
+import { triggerEwsMailboxes, refreshEwsJob, ewsTriggerConfig, probeEwsTrigger } from '../../shared/ewsTrigger.ts';
 
 // Mailbox CONTENT (mail, calendar, contacts, tasks, archives) is copied by the external EWS
 // tool `tc-migrate` on the migration host — Graph has no mailbox-copy API. This function is the
@@ -109,6 +109,11 @@ export default async function (req) {
         // the stored job is returned unchanged with the read error alongside.
         return Response.json({ success: false, error: e.message, job: jobView(job) }, { status: 200 });
       }
+    }
+
+    // Safe readiness check: /health plus an empty-mailbox POST — no pair, so no copy starts.
+    if (action === 'probe') {
+      return Response.json({ success: true, ...(await probeEwsTrigger()) });
     }
 
     // The trigger contract, so the Run & Report screen can state what the host still needs.

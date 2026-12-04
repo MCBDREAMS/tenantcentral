@@ -256,6 +256,44 @@ export async function triggerEwsMailboxes(
   return { ok: true, job, message: job.message };
 }
 
+// Prove the trigger path without copying anything: GET /health shows the route is served, and a
+// POST with an empty mailbox list exercises auth + payload validation on the host (no pair → no
+// CLI process). Used by the "Check host" button in Run & Report.
+export async function probeEwsTrigger() {
+  const cfg = ewsTriggerConfig();
+  if (!cfg.configured) {
+    return { configured: false, reachable: false, message: "No trigger base URL or bearer token is configured." };
+  }
+  const out: any = { configured: true, base: cfg.base, reachable: false };
+  try {
+    const health = await fetch(`${cfg.base}/health`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    });
+    out.health = { status: health.status, body: (await health.text()).slice(0, 400) };
+    out.reachable = health.ok;
+  } catch (e: any) {
+    out.error = e?.name === "TimeoutError" ? "The host did not answer /health within 10s." : e?.message;
+    return out;
+  }
+  try {
+    const post = await fetch(`${cfg.base}/v1/ews-jobs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${cfg.token}`,
+      },
+      body: JSON.stringify({ approvalRequestId: "base44-probe", mailboxes: [] }),
+      signal: AbortSignal.timeout(15000),
+    });
+    out.post = { status: post.status, body: (await post.text()).slice(0, 400) };
+  } catch (e: any) {
+    out.post = { error: e?.message };
+  }
+  return out;
+}
+
 // Poll the EWS tool's own progress. The status API is the existing one migrationStatus proxies.
 export async function fetchEwsStatus(runId: string) {
   const cfg = ewsTriggerConfig();

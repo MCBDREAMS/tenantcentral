@@ -27,6 +27,7 @@ export default function EwsMailboxJobs({ batchId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [live, setLive] = useState(null);
+  const [probe, setProbe] = useState(null);
 
   const load = useCallback(async () => {
     const res = await base44.functions.invoke("ewsMailboxJob", { action: "list", batch_id: batchId || undefined });
@@ -73,6 +74,17 @@ export default function EwsMailboxJobs({ batchId }) {
     } finally { setBusy(false); }
   };
 
+  // Readiness check that copies nothing: host /health plus a POST with an empty mailbox list.
+  const checkHost = async () => {
+    setBusy(true); setError(""); setProbe(null);
+    try {
+      const res = await base44.functions.invoke("ewsMailboxJob", { action: "probe" });
+      setProbe(res.data);
+    } catch (e) {
+      setError(e.response?.data?.error || e.message);
+    } finally { setBusy(false); }
+  };
+
   const refresh = async (job) => {
     setBusy(true); setError("");
     try {
@@ -97,10 +109,15 @@ export default function EwsMailboxJobs({ batchId }) {
             Graph handles identity, licensing, groups, Teams, SharePoint and OneDrive only.
           </p>
         </div>
-        <Button size="sm" onClick={start} disabled={busy || !batchId}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
-          Start mailbox content
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={checkHost} disabled={busy}>
+            <Terminal className="h-3.5 w-3.5 mr-1.5" />Check host
+          </Button>
+          <Button size="sm" onClick={start} disabled={busy || !batchId}>
+            {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-1.5" />}
+            Start mailbox content
+          </Button>
+        </div>
       </div>
 
       {!configured && (
@@ -113,6 +130,18 @@ export default function EwsMailboxJobs({ batchId }) {
             and the mailbox pairs, then runs <code className="font-mono">npm run dev -- ews-pull &lt;source&gt; &lt;target&gt; --approval &lt;id&gt;</code> per pair
             and publishes progress under that run id.
           </span>
+        </div>
+      )}
+
+      {probe && (
+        <div className={`rounded-lg border px-3 py-2 text-xs ${probe.reachable ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-300 bg-amber-50 text-amber-800"}`}>
+          <p>
+            Host {probe.reachable ? "reachable" : "unreachable"} · /health {probe.health?.status ?? "—"} ·
+            trigger POST {probe.post?.status ?? probe.post?.error ?? "not attempted"}
+          </p>
+          <p className="text-[11px] mt-0.5 opacity-80">
+            The check posts an empty mailbox list, so no mailbox content is copied.
+          </p>
         </div>
       )}
 
