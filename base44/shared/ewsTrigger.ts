@@ -42,9 +42,8 @@ function env(name: string): string {
   }
 }
 
-// The trigger lives on the same host/tunnel as serve-status, so it falls back to the status
-// base URL and bearer token that are already configured — no extra secret is required unless
-// the trigger is exposed separately.
+// The trigger usually lives on the same host as serve-status, so it falls back to the status
+// base URL and bearer token that are already configured.
 export function ewsTriggerConfig() {
   const base = (env("TC_EWS_TRIGGER_BASE_URL") || env("MIGRATION_STATUS_BASE_URL")).replace(/\/+$/, "");
   const token = env("TC_EWS_TRIGGER_TOKEN") || env("TC_STATUS_API_TOKEN");
@@ -169,9 +168,6 @@ export async function ensureApproval(
   return rec.id;
 }
 
-// Cloudflare answers on behalf of the tunnel when the box behind it is gone, so the raw body
-// ("error code: 1016") says nothing an operator can act on. Translate the codes this host
-// actually produces into what has to change on the box.
 function hostHint(status: number, detail: string, base: string) {
   const code = (String(detail || "").match(/error code:\s*(\d{4})/i) || [])[1] || "";
   let host = base;
@@ -180,17 +176,11 @@ function hostHint(status: number, detail: string, base: string) {
   } catch {
     /* keep the raw base when it is not a parseable URL */
   }
-  const quickTunnel = /\.trycloudflare\.com$/i.test(host);
-  if (code === "1016" || code === "1033") {
-    return quickTunnel
-      ? `Cloudflare has no live origin for ${host} (HTTP ${status}, error ${code}) — the tunnel behind that hostname is not running. A trycloudflare quick tunnel gets a NEW random hostname every time cloudflared starts, so this URL is stale: restart the tunnel on the migration host, then update MIGRATION_STATUS_BASE_URL to the new hostname (or switch to a named tunnel so the hostname stays fixed).`
-      : `Cloudflare has no live origin for ${host} (HTTP ${status}, error ${code}) — the tunnel or DNS record behind that hostname is not pointing at a running host. Start the tunnel on the migration host and confirm the hostname still resolves.`;
-  }
-  if (status === 522 || status === 524 || code === "522" || code === "524") {
-    return `The tunnel to ${host} is up but nothing answered on the host itself (HTTP ${status}${code ? `, error ${code}` : ""}) — check that serve-status is listening on the port the tunnel points at.`;
-  }
   if (status === 502 || status === 503) {
-    return `The tunnel to ${host} could not reach the service behind it (HTTP ${status}) — the local process serving ${TRIGGER_PATH} is not answering.`;
+    return `Host ${host} returned HTTP ${status}; check that serve-status is running and ${TRIGGER_PATH} is served.`;
+  }
+  if (status === 522 || status === 524 || status === 530 || code === "522" || code === "524") {
+    return `Host ${host} timed out or was unreachable (HTTP ${status}${code ? `, error ${code}` : ""}); verify DNS/network routing and that serve-status is reachable directly on the configured address/port.`;
   }
   return "";
 }
@@ -203,7 +193,7 @@ function hostContract(base: string) {
     'Body: { runId, approvalRequestId, sourceTenantId, targetTenantId, toolPath?, mailboxes: [{ sourceSmtp, targetSmtp }] }',
     'Handler: for each pair it runs "npm run dev -- mailbox-copy <sourceSmtp> <targetSmtp> --approval <approvalRequestId>" in the migration-tool directory, then publishes progress under runId on GET /v1/status?runId=…',
     "The host also needs TC_SOURCE_TENANT_ID, TC_MIGRATION_CLIENT_ID/SECRET and TC_TARGET_TENANT_ID, TC_TARGET_CLIENT_ID/SECRET in its environment.",
-    "Deno cannot SSH from Base44, so the trigger must be an HTTP endpoint on the box (or a tunnel to it).",
+    "Deno cannot SSH from Base44, so the trigger must be an HTTP endpoint on the host itself.",
   ].join(" ");
 }
 
@@ -303,7 +293,7 @@ export async function triggerEwsMailboxes(
   } catch (err: any) {
     const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
     const message = timedOut
-      ? `The migration host did not accept the mailbox job within ${TRIGGER_TIMEOUT_MS}ms at ${cfg.base}. Check the tunnel and that ${TRIGGER_PATH} is served.`
+      ? `The migration host did not accept the mailbox job within ${TRIGGER_TIMEOUT_MS}ms at ${cfg.base}. Check routing and that ${TRIGGER_PATH} is served.`
       : `Could not reach the migration host trigger at ${cfg.base}: ${err?.message || "network error"}.`;
     const job = await base44.asServiceRole.entities.EwsMailboxJob.create({
       ...base,

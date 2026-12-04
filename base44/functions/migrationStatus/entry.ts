@@ -84,7 +84,7 @@ export default async function (req: Request): Promise<Response> {
             ? `Migration status host did not respond within ${UPSTREAM_TIMEOUT_MS}ms`
             : `Could not reach migration status host: ${err?.message || "network error"}`,
           host: new URL(target).host,
-          hint: "Check that cloudflared is still running on the migration host and that MIGRATION_STATUS_BASE_URL matches the current public URL.",
+          hint: "Check that serve-status is running on the migration host and that MIGRATION_STATUS_BASE_URL points to the correct directly reachable URL.",
         },
         { status: timedOut ? 504 : 502 },
       );
