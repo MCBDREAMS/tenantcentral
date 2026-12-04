@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Activity, ArrowRightLeft, Check, ChevronsRight, Server, Terminal } from "lucide-react";
+import { Activity, ArrowRightLeft, Check, ChevronsRight, Plug, Server, Terminal } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useRbac } from "@/components/shared/useRbac";
 import PageHeader from "@/components/shared/PageHeader";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import SourceConnectionFlow from "@/components/migration/SourceConnectionFlow";
 import MigrationSourcePicker from "@/components/migration/MigrationSourcePicker";
 import MigrationAccountsStep from "@/components/migration/MigrationAccountsStep";
 import MigrationMapping from "@/components/migration/MigrationMapping";
@@ -40,16 +43,24 @@ const STEPS = ["Scope", "Select Source", "Accounts & Domains", "Map & Replace", 
 export default function ShareGateConsole() {
   const { rbac, filterTenants } = useRbac();
   const [allTenants, setAllTenants] = useState([]);
+  // Automatic source connections (sourceConnection service) + a reload counter shared with the
+  // connect flow. Declared before the fetch effect below, which depends on the counter.
+  const [connections, setConnections] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Fetch the tenant list exactly ONCE. RBAC scoping is derived below with useMemo, so a
-  // re-render can never re-trigger the fetch (that previously caused a re-render loop).
+  // Fetch the tenant list exactly ONCE per reload. RBAC scoping is derived below with useMemo,
+  // so a re-render can never re-trigger the fetch (that previously caused a re-render loop).
+  // A new automatic source connection reloads both lists (reloadKey).
   useEffect(() => {
     let cancelled = false;
     base44.entities.Tenant.list()
       .then((t) => { if (!cancelled) setAllTenants(t || []); })
       .catch(() => { if (!cancelled) setAllTenants([]); });
+    base44.functions.invoke("sourceConnection", { action: "list" })
+      .then((res) => { if (!cancelled) setConnections(res.data?.connections || []); })
+      .catch(() => { if (!cancelled) setConnections([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadKey]);
 
   // RBAC-scoped tenant list (source AND target are chosen from tenants this user may manage).
   const tenants = useMemo(() => filterTenants(allTenants) || [], [allTenants, rbac]);
@@ -76,8 +87,21 @@ export default function ShareGateConsole() {
   });
   const [batchId, setBatchId] = useState(null);
 
+  // Connect dialog + the hand-off to the next wizard step.
+  const [showConnect, setShowConnect] = useState(false);
+  const [pendingSourceId, setPendingSourceId] = useState(null);
+
   const sourceTenant = tenants.find((t) => t.tenant_id === sourceTenantId);
   const targetTenant = tenants.find((t) => t.tenant_id === targetTenantId);
+  const sourceConnection = connections.find((c) => c.azure_tenant_id === sourceTenantId);
+
+  // Hand-off from the connection flow: move on only once the new tenant is in the list.
+  useEffect(() => {
+    if (pendingSourceId && tenants.some((t) => t.tenant_id === pendingSourceId)) {
+      setStep(1);
+      setPendingSourceId(null);
+    }
+  }, [tenants, pendingSourceId]);
 
   // Target verified domains power the per-account domain picker.
   useEffect(() => {
@@ -252,6 +276,24 @@ export default function ShareGateConsole() {
                       {tenants.map((t) => <SelectItem key={t.id} value={t.tenant_id}>{t.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {sourceTenant && (
+                      sourceConnection?.status === "live" ? (
+                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
+                          Automatic registration · live
+                        </Badge>
+                      ) : sourceTenant.azure_client_id ? (
+                        <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px]">
+                          Legacy stored credentials
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px]">No live connection</Badge>
+                      )
+                    )}
+                    <Button variant="link" size="sm" className="h-6 px-0 text-xs" onClick={() => setShowConnect(true)}>
+                      <Plug className="h-3.5 w-3.5 mr-1" />Connect a new tenant
+                    </Button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -272,6 +314,13 @@ export default function ShareGateConsole() {
           </div>
           {sourceMode === "m365" && sourceTenantId && targetTenantId && sourceTenantId === targetTenantId && (
             <p className="text-sm text-destructive">Source and target tenants must be different.</p>
+          )}
+          {sourceMode === "m365" && (
+            <p className="text-xs text-muted-foreground">
+              New source tenants are registered automatically with the tenant's Global Administrator consent — no
+              client secret is entered. Connections created earlier keep the credentials already stored on their
+              tenant record.
+            </p>
           )}
           <div>
             <label className="text-sm font-medium">Workloads to migrate</label>
@@ -398,6 +447,27 @@ export default function ShareGateConsole() {
         )}
       </div>
       </div>
+
+      {/* Automatic source connection — the only credential path for a new source tenant */}
+      <Dialog open={showConnect} onOpenChange={setShowConnect}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Plug className="h-5 w-5 text-primary" />
+              Connect a Microsoft 365 source tenant
+            </DialogTitle>
+          </DialogHeader>
+          <SourceConnectionFlow
+            onCancel={() => setShowConnect(false)}
+            onConnected={(result) => {
+              setShowConnect(false);
+              setSourceTenantId(result.azureTenantId);
+              setPendingSourceId(result.azureTenantId);
+              setReloadKey((k) => k + 1);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       {/* Run & Report tab — history and live progress without walking the wizard steps */}
       {view === "report" && (

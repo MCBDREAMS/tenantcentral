@@ -21,6 +21,8 @@
 //   (working dir toolPath, env TC_* as already configured) and writes aggregate progress
 //   under runId so GET /v1/status?runId=… returns it.
 
+import { getTenantCreds } from "./graphClient.ts";
+
 const DEFAULT_TOOL_PATH = "/agent/repos/tmp-18403252900c8e1b/migration-tool";
 const TRIGGER_TIMEOUT_MS = 20000;
 const STATUS_TIMEOUT_MS = 15000;
@@ -186,11 +188,19 @@ export async function triggerEwsMailboxes(
     return { ok: false, reason: "approval", job, message: e.message };
   }
 
+  // The source registration is resolved from the SourceConnection store (automatic admin-consent
+  // registration), so the app and the host act under the same consented application. Additive to
+  // the existing contract: the host ignores fields it does not use.
+  const srcCreds = batch.source_azure_tenant_id
+    ? await getTenantCreds(base44, batch.source_azure_tenant_id).catch(() => ({ clientId: "" }))
+    : { clientId: "" };
+
   const body = JSON.stringify({
     runId,
     approvalRequestId: approvalId,
     sourceTenantId: batch.source_azure_tenant_id || "",
     targetTenantId: batch.target_azure_tenant_id || "",
+    sourceClientId: srcCreds.clientId || "",
     toolPath: cfg.toolPath,
     mailboxes: pairs.map((p) => ({ sourceSmtp: p.sourceSmtp, targetSmtp: p.targetSmtp, options: p.options })),
   });
