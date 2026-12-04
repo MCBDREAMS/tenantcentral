@@ -235,6 +235,10 @@ export async function verifyConnection(base44: any, user: { email: string }, con
 }
 
 export async function listConnections(base44: any) {
-  const rows = await base44.asServiceRole.entities.SourceConnection.list("-created_date", 50);
+  // Never break a screen because the store is empty or not reachable — the caller renders
+  // "no live connection" instead.
+  const rows = await base44.asServiceRole.entities.SourceConnection
+    .list("-created_date", 50)
+    .catch(() => []);
   return Array.isArray(rows) ? rows : [];
 }

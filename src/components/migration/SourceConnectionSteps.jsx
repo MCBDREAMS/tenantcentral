@@ -73,12 +73,8 @@ export function SignInPanel({ identity, onBack, onNext, busy, error }) {
         {identity?.domain && <p className="text-xs text-muted-foreground">{identity.domain}</p>}
       </div>
       <Button variant="outline" asChild className="gap-2">
-        <a
-          href={`https://login.microsoftonline.com/${identity?.azure_tenant_id}/oauth2/v2.0/authorize`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <ExternalLink className="h-4 w-4" /> Open Microsoft sign-in for this tenant
+        <a href="https://entra.microsoft.com/" target="_blank" rel="noreferrer">
+          <ExternalLink className="h-4 w-4" /> Open Microsoft Entra admin center
         </a>
       </Button>
       <InfoNote>
