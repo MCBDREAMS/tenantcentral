@@ -12,6 +12,7 @@ import {
   graphGetAll,
   graphGetBytes,
   graphPost,
+  graphPostAction,
   graphPatch,
   graphPut,
 } from "./graphClient.ts";
@@ -34,6 +35,13 @@ const MAX_BYTES_PER_RUN = 60 * 1024 * 1024;
 const MAX_LISTS = 25;
 const MAX_PERMISSIONS = 15;
 const MAX_GROUP_MEMBERS = 200;
+
+// Graph message copy is only viable for small mailboxes; anything above this is a
+// cross-tenant mailbox move (New-MigrationBatch) instead of a partial copy.
+const LARGE_MAILBOX_BYTES = 5 * 1024 * 1024 * 1024;
+const MAX_MESSAGE_IMPORT = 100;
+const MAX_MESSAGE_CHANNELS = 10;
+const MAX_REPLIES_PER_MESSAGE = 10;
 
 const SYSTEM_COLUMNS = new Set([
   "ContentType", "Attachments", "Edit", "LinkTitle", "LinkTitleNoMenu", "DocIcon",
@@ -93,23 +101,57 @@ export async function discoverGroups(token) {
   });
 }
 
+// Mailbox sizes come from the mailbox usage report. Without Reports.Read.All the
+// size stays unknown and the Graph copy path remains in charge.
+async function getMailboxSizes(token) {
+  const sizes = new Map();
+  try {
+    const report = await graphGet(
+      token,
+      "/reports/getMailboxUsageDetail(period='D30')?$format=application/json",
+    );
+    for (const row of report.value || []) {
+      const key = String(row.userPrincipalName || "").toLowerCase();
+      const bytes = Number(row.storageUsedInBytes || 0);
+      if (key && bytes > 0) sizes.set(key, bytes);
+    }
+  } catch {
+    // report not permitted - sizes stay unknown
+  }
+  return sizes;
+}
+
+function sizeLabel(bytes) {
+  if (!bytes) return null;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
 export async function discoverMailboxes(token) {
   const users = await graphGetAll(
     token,
     "https://graph.microsoft.com/v1.0/users?$select=id,displayName,mail,userPrincipalName,accountEnabled,assignedLicenses,jobTitle,department&$top=999",
   );
+  const sizes = await getMailboxSizes(token);
   return users
     .filter((u) => u.mail)
-    .map((u) => ({
-      source_id: u.id,
-      name: u.displayName || u.mail,
-      identifier: u.mail,
-      detail: [
-        (u.assignedLicenses || []).length > 0 ? "licensed" : "no licence",
-        u.accountEnabled ? "enabled" : "disabled",
-        u.department || null,
-      ].filter(Boolean).join(" · "),
-    }));
+    .map((u) => {
+      const sizeBytes = sizes.get(String(u.mail).toLowerCase()) || 0;
+      return {
+        source_id: u.id,
+        name: u.displayName || u.mail,
+        identifier: u.mail,
+        size_bytes: sizeBytes,
+        move_required: sizeBytes >= LARGE_MAILBOX_BYTES,
+        detail: [
+          (u.assignedLicenses || []).length > 0 ? "licensed" : "no licence",
+          u.accountEnabled ? "enabled" : "disabled",
+          sizeLabel(sizeBytes),
+          sizeBytes >= LARGE_MAILBOX_BYTES ? "cross-tenant move" : null,
+          !sizeBytes && sizes.size === 0 ? "size unavailable" : null,
+          u.department || null,
+        ].filter(Boolean).join(" · "),
+      };
+    });
 }
 
 export async function discoverSites(token) {
@@ -344,7 +386,14 @@ async function readAttachments(srcToken, sourceId, messageId) {
   }
 }
 
-export async function migrateMailbox({ srcToken, tgtToken, sourceId, domain, incrementalFrom }) {
+export async function migrateMailbox({
+  srcToken,
+  tgtToken,
+  sourceId,
+  domain,
+  incrementalFrom,
+  forceBatch,
+}) {
   const log = [];
   const source = await graphGet(
     srcToken,
@@ -398,7 +447,48 @@ export async function migrateMailbox({ srcToken, tgtToken, sourceId, domain, inc
     pushLog(log, { step: "rules", result: "rules not readable", error: e.message });
   }
 
-  // 3. folders + messages (incremental when a cursor date is supplied)
+  // 3. size gate — above ~5 GB Graph copies only a small window, so the mailbox is
+  //    routed to a cross-tenant move (New-MigrationBatch) for full fidelity instead.
+  const sizes = await getMailboxSizes(srcToken);
+  const sizeBytes = sizes.get(String(source.mail || "").toLowerCase()) || 0;
+  const sizeGb = sizeBytes ? Math.round((sizeBytes / (1024 * 1024 * 1024)) * 10) / 10 : 0;
+
+  if (forceBatch || sizeBytes >= LARGE_MAILBOX_BYTES) {
+    const targetAddress = rewriteUpn(source.userPrincipalName || source.mail, domain);
+    pushLog(log, {
+      step: "size",
+      result: sizeGb
+        ? `${sizeGb} GB - ${sizeBytes >= LARGE_MAILBOX_BYTES ? "above the 5 GB Graph copy threshold" : "routed to a cross-tenant move by operator"}`
+        : "size unavailable - routed to a cross-tenant move by operator",
+    });
+    pushLog(log, {
+      step: "cross-tenant move",
+      result:
+        "queued for New-MigrationBatch - full fidelity (all folders, calendar, contacts, attachments, permissions)",
+    });
+    return {
+      status: "needs_review",
+      phase: sizeGb ? `cross-tenant move required (${sizeGb} GB)` : "cross-tenant move required",
+      target_id: targetUser.id,
+      items_total: 0,
+      items_migrated: 0,
+      bytes_total: sizeBytes,
+      checkpoint: {
+        mode: "cross_tenant_move",
+        size_bytes: sizeBytes,
+        csv: `EmailAddress,TargetAddress\n${source.mail},${targetAddress}`,
+        target_delivery_domain: domain,
+      },
+      error: `Mailbox is ${sizeGb} GB. Run section 3 of the Exchange runbook on the target tenant (New-MigrationBatch with cross-tenant-mailboxes.csv and the target delivery domain) to move it in full.`,
+      log,
+    };
+  }
+  pushLog(log, {
+    step: "size",
+    result: sizeBytes ? `${sizeGb} GB - within the Graph copy threshold` : "size unavailable - Graph copy",
+  });
+
+  // 4. folders + messages (incremental when a cursor date is supplied)
   const sourceFolders = await graphGet(srcToken, `/users/${enc(sourceId)}/mailFolders?$top=100`);
   const targetFolders = await graphGet(tgtToken, `/users/${enc(targetUser.id)}/mailFolders?$top=100`);
   const targetByName = new Map((targetFolders.value || []).map((f) => [f.displayName, f]));
@@ -752,25 +842,204 @@ export async function migrateSite({ srcToken, tgtToken, sourceId }) {
 
 // ───────────────────────────── Teams ─────────────────────────────
 
+// Channel message history needs the Teams Export API: ChannelMessage.Read.All to read
+// the source and Teamwork.Migrate.All to import into a team created in migration mode.
+async function canReadChannelMessages(srcToken, teamId) {
+  try {
+    const channels = await graphGet(srcToken, `/teams/${enc(teamId)}/channels?$select=id&$top=1`);
+    const first = (channels.value || [])[0];
+    if (!first?.id) return false;
+    await graphGet(srcToken, `/teams/${enc(teamId)}/channels/${enc(first.id)}/messages?$top=1`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function createTeam(tgtToken, group, migrationMode) {
+  const body = {
+    template: "standard",
+    displayName: group.displayName,
+    description: group.description || "",
+    visibility: group.visibility || "private",
+  };
+  if (migrationMode) {
+    body["@microsoft.graph.teamCreationMode"] = "migration";
+    if (group.createdDateTime) body.createdDateTime = group.createdDateTime;
+  }
+  return await graphPost(tgtToken, "/teams", body);
+}
+
+async function mapMessageSender({ srcToken, tgtToken, senderId, domain, cache }) {
+  if (!senderId) return null;
+  if (cache.has(senderId)) return cache.get(senderId);
+  let mapped = null;
+  try {
+    const srcUser = await graphGet(
+      srcToken,
+      `/users/${enc(senderId)}?$select=id,userPrincipalName,mail,displayName`,
+    );
+    const tgtUser = await findTargetUser(
+      tgtToken,
+      rewriteUpn(srcUser.userPrincipalName, domain),
+      srcUser.mail,
+    );
+    if (tgtUser?.id) {
+      mapped = { id: tgtUser.id, displayName: tgtUser.displayName || srcUser.displayName };
+    }
+  } catch {
+    mapped = null;
+  }
+  cache.set(senderId, mapped);
+  return mapped;
+}
+
+function messagePayload(message, sender) {
+  const payload = {
+    createdDateTime: message.createdDateTime,
+    body: { contentType: "html", content: message.body?.content || "" },
+  };
+  if (sender) payload.from = { user: { id: sender.id, displayName: sender.displayName } };
+  return payload;
+}
+
+async function importChannelMessages({
+  srcToken,
+  tgtToken,
+  sourceTeamId,
+  targetTeamId,
+  sourceChannelId,
+  targetChannelId,
+  channelName,
+  domain,
+  budget,
+  cache,
+  log,
+}) {
+  let imported = 0;
+  let replies = 0;
+  let failed = 0;
+
+  let messages = [];
+  try {
+    const data = await graphGet(
+      srcToken,
+      `/teams/${enc(sourceTeamId)}/channels/${enc(sourceChannelId)}/messages?$top=50`,
+    );
+    messages = (data.value || []).filter((m) => !m.messageType || m.messageType === "message");
+  } catch (e) {
+    pushLog(log, {
+      step: "messages",
+      channel: channelName,
+      result: "source messages not readable",
+      error: e.message,
+    });
+    return { imported, replies, failed };
+  }
+
+  for (const message of messages) {
+    if (budget.left <= 0) break;
+    const sender = await mapMessageSender({
+      srcToken,
+      tgtToken,
+      senderId: message.from?.user?.id,
+      domain,
+      cache,
+    });
+
+    let created = null;
+    try {
+      created = await graphPost(
+        tgtToken,
+        `/teams/${enc(targetTeamId)}/channels/${enc(targetChannelId)}/messages`,
+        messagePayload(message, sender),
+      );
+      imported++;
+      budget.left--;
+    } catch {
+      failed++;
+      continue;
+    }
+
+    if (!created?.id || budget.left <= 0) continue;
+    try {
+      const replyData = await graphGet(
+        srcToken,
+        `/teams/${enc(sourceTeamId)}/channels/${enc(sourceChannelId)}/messages/${enc(message.id)}/replies?$top=${MAX_REPLIES_PER_MESSAGE}`,
+      );
+      for (const reply of (replyData.value || []).slice(0, MAX_REPLIES_PER_MESSAGE)) {
+        if (budget.left <= 0) break;
+        const replySender = await mapMessageSender({
+          srcToken,
+          tgtToken,
+          senderId: reply.from?.user?.id,
+          domain,
+          cache,
+        });
+        try {
+          await graphPost(
+            tgtToken,
+            `/teams/${enc(targetTeamId)}/channels/${enc(targetChannelId)}/messages/${enc(created.id)}/replies`,
+            messagePayload(reply, replySender),
+          );
+          replies++;
+          budget.left--;
+        } catch {
+          failed++;
+        }
+      }
+    } catch {
+      // replies are optional context - the root message already imported
+    }
+  }
+
+  pushLog(log, {
+    step: "messages",
+    channel: channelName,
+    result: `${imported} message(s), ${replies} reply(ies) imported`,
+    failed,
+  });
+  return { imported, replies, failed };
+}
+
 export async function migrateTeam({ srcToken, tgtToken, sourceId, domain }) {
   const log = [];
   const group = await graphGet(
     srcToken,
-    `/groups/${enc(sourceId)}?$select=id,displayName,description,visibility,mailNickname`,
+    `/groups/${enc(sourceId)}?$select=id,displayName,description,visibility,mailNickname,createdDateTime`,
   );
+
+  // The team must exist in migration mode before messages can be imported into it.
+  // Migration mode is only attempted when the source messages are actually readable,
+  // and a standard team is created as the fallback.
+  let migrationMode = await canReadChannelMessages(srcToken, sourceId);
 
   let team = null;
   try {
-    team = await graphPost(tgtToken, "/teams", {
-      template: "standard",
-      displayName: group.displayName,
-      description: group.description || "",
-      visibility: group.visibility || "private",
+    team = await createTeam(tgtToken, group, migrationMode);
+    pushLog(log, {
+      step: "team",
+      result: migrationMode
+        ? "team creation started in migration mode (channel messages enabled)"
+        : "team creation started in target",
     });
-    pushLog(log, { step: "team", result: "team creation started in target" });
   } catch (e) {
-    pushLog(log, { step: "team", result: "team creation failed", error: e.message });
-    return { status: "failed", phase: "team creation failed", error: e.message, log };
+    if (!migrationMode) {
+      pushLog(log, { step: "team", result: "team creation failed", error: e.message });
+      return { status: "failed", phase: "team creation failed", error: e.message, log };
+    }
+    migrationMode = false;
+    pushLog(log, {
+      step: "team",
+      result: "migration mode rejected (Teamwork.Migrate.All missing) - creating a standard team",
+      error: e.message,
+    });
+    try {
+      team = await createTeam(tgtToken, group, false);
+    } catch (e2) {
+      pushLog(log, { step: "team", result: "team creation failed", error: e2.message });
+      return { status: "failed", phase: "team creation failed", error: e2.message, log };
+    }
   }
 
   let teamId = team?.id;
@@ -788,21 +1057,30 @@ export async function migrateTeam({ srcToken, tgtToken, sourceId, domain }) {
     };
   }
 
+  const channelMap = [];
   let channelsCreated = 0;
   let channelFailures = 0;
   try {
     const channels = await graphGet(
       srcToken,
-      `/teams/${enc(sourceId)}/channels?$select=id,displayName,description,membershipType`,
+      `/teams/${enc(sourceId)}/channels?$select=id,displayName,description,membershipType,createdDateTime`,
     );
     for (const channel of (channels.value || []).filter((c) => c.membershipType !== "private").slice(0, 25)) {
+      const body = {
+        displayName: channel.displayName,
+        description: channel.description || "",
+        membershipType: "standard",
+      };
+      if (migrationMode) {
+        body["@microsoft.graph.channelCreationMode"] = "migration";
+        if (channel.createdDateTime) body.createdDateTime = channel.createdDateTime;
+      }
       try {
-        await graphPost(tgtToken, `/teams/${enc(teamId)}/channels`, {
-          displayName: channel.displayName,
-          description: channel.description || "",
-          membershipType: "standard",
-        });
+        const created = await graphPost(tgtToken, `/teams/${enc(teamId)}/channels`, body);
         channelsCreated++;
+        if (created?.id) {
+          channelMap.push({ source: channel.id, target: created.id, name: channel.displayName });
+        }
       } catch {
         channelFailures++;
       }
@@ -835,19 +1113,63 @@ export async function migrateTeam({ srcToken, tgtToken, sourceId, domain }) {
     pushLog(log, { step: "members", result: "members not readable", error: e.message });
   }
   pushLog(log, { step: "members", result: `${membersAdded} member(s) added to the target team` });
-  pushLog(log, {
-    step: "messages",
-    result:
-      "Channel message history requires the Teams Export API with Teamwork.Migrate.All — see the assessment findings.",
-  });
 
+  // Channel message history (Teams Export API). Bounded per run so the invocation
+  // stays inside its time budget; the generated runbook covers the full history.
+  const messages = { imported: 0, replies: 0, failed: 0 };
+  if (migrationMode && channelMap.length) {
+    const budget = { left: MAX_MESSAGE_IMPORT };
+    const cache = new Map();
+    for (const channel of channelMap.slice(0, MAX_MESSAGE_CHANNELS)) {
+      if (budget.left <= 0) break;
+      const stats = await importChannelMessages({
+        srcToken,
+        tgtToken,
+        sourceTeamId: sourceId,
+        targetTeamId: teamId,
+        sourceChannelId: channel.source,
+        targetChannelId: channel.target,
+        channelName: channel.name,
+        domain,
+        budget,
+        cache,
+        log,
+      });
+      messages.imported += stats.imported;
+      messages.replies += stats.replies;
+      messages.failed += stats.failed;
+    }
+    if (budget.left <= 0) {
+      pushLog(log, {
+        step: "messages",
+        result: `import window of ${MAX_MESSAGE_IMPORT} message(s) reached - continue the full history with the generated Export API runbook`,
+      });
+    }
+  } else if (!migrationMode) {
+    pushLog(log, {
+      step: "messages",
+      result:
+        "channel messages not imported - grant ChannelMessage.Read.All and Teamwork.Migrate.All (application) and consent them to import history",
+    });
+  }
+
+  if (migrationMode) {
+    try {
+      await graphPostAction(tgtToken, `/teams/${enc(teamId)}/completeMigration`);
+      pushLog(log, { step: "complete migration", result: "team finalised and visible to members" });
+    } catch (e) {
+      pushLog(log, { step: "complete migration", result: "could not finalise the team", error: e.message });
+    }
+  }
+
+  const imported = messages.imported + messages.replies;
   return {
     status: "completed",
-    phase: "team migrated",
+    phase: migrationMode ? `team migrated, ${imported} message(s) imported` : "team migrated",
     target_id: teamId,
-    items_total: channelsCreated + channelFailures + membersAdded,
-    items_migrated: channelsCreated + membersAdded,
-    items_failed: channelFailures,
+    items_total: channelsCreated + channelFailures + membersAdded + imported + messages.failed,
+    items_migrated: channelsCreated + membersAdded + imported,
+    items_failed: channelFailures + messages.failed,
     log,
   };
 }
@@ -923,20 +1245,37 @@ export async function assessWorkload({ srcToken, tgtToken, workload }) {
     findings.push({
       workload,
       check: "large mailbox handling",
-      ok: false,
-      detail: "Graph copies up to 6 folders × 40 messages per run, with attachments under 3 MB.",
+      ok: true,
+      detail:
+        "Mailboxes under 5 GB copy over Graph (settings, rules, 6 folders x 40 messages per run). Mailboxes above 5 GB are routed to a cross-tenant move instead of a partial Graph copy.",
       recommendation:
-        "For mailboxes above ~5 GB use a cross-tenant mailbox move (New-MigrationBatch) or a SaaS migration tool; the generated PowerShell runbook includes it.",
+        "Run section 3 of the Exchange runbook on the target tenant: New-MigrationBatch with the generated cross-tenant-mailboxes.csv and the target delivery domain.",
     });
   }
   if (workload === "teams") {
+    let readable = false;
+    let detail = "Team, channel and membership structure migrate over Graph.";
+    try {
+      const sample = await graphGet(
+        srcToken,
+        "/groups?$filter=resourceProvisioningOptions/Any(x:x eq 'Team')&$select=id&$top=1",
+      );
+      const first = (sample.value || [])[0];
+      if (first?.id) readable = await canReadChannelMessages(srcToken, first.id);
+      detail = readable
+        ? "Team, channel and membership structure migrate over Graph and channel messages import into a team created in migration mode."
+        : "Team, channel and membership structure migrate over Graph; channel messages are not readable with the current permissions.";
+    } catch (e) {
+      detail = `Channel message history could not be probed: ${e.message}`;
+    }
     findings.push({
       workload,
       check: "channel message history",
-      ok: false,
-      detail: "Team, channel and membership structure migrate over Graph.",
-      recommendation:
-        "Channel messages need the Teams Export API with Teamwork.Migrate.All granted and consented in the target tenant.",
+      ok: readable,
+      detail,
+      recommendation: readable
+        ? "Messages import with Teamwork.Migrate.All (up to 100 per run); the generated runbook covers the full history with the Teams Export API."
+        : "Grant ChannelMessage.Read.All and Teamwork.Migrate.All as application permissions, consent them in the target tenant, then re-run the team task.",
     });
   }
 

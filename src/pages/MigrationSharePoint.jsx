@@ -43,7 +43,7 @@ export default function MigrationSharePoint({ tenants = [] }) {
           subtitle="Teams, channels and membership"
           icon={Globe}
           tenants={tenants}
-          note="The team is created in the target with its visibility, then channels and members are recreated. Channel message history needs the Teams Export API with Teamwork.Migrate.All — it is listed in the assessment findings."
+          note="The team is created in the target with its visibility, then channels and members are recreated. When the source channel messages are readable, the team is created in migration mode and channel message history imports with it (up to 100 messages per run), then the team is finalised. Without ChannelMessage.Read.All and Teamwork.Migrate.All the structure still migrates and the runbook covers the history."
         />
       </TabsContent>
     </Tabs>

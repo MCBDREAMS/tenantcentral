@@ -10,7 +10,12 @@ export default function MigrationMailbox({ tenants = [] }) {
       subtitle="Mailbox settings, inbox rules, folders, messages and attachments"
       icon={Mail}
       tenants={tenants}
-      note="Each run copies mailbox settings, inbox rules and up to six folders of messages (with attachments under 3 MB) into the matching target mailbox. Incremental sync copies only mail received since the last run. For mailboxes above ~5 GB use the generated PowerShell runbook and a cross-tenant migration batch."
+      batchToggle={{
+        label: "Cross-tenant move",
+        description:
+          "Route the selected mailboxes to New-MigrationBatch instead of the Graph copy — use it for mailboxes above ~5 GB, or when the size report is not permitted.",
+      }}
+      note="Each run copies mailbox settings, inbox rules and up to six folders of messages (with attachments under 3 MB) into the matching target mailbox, and incremental sync copies only mail received since the last run. Mailboxes above ~5 GB (when the mailbox usage report is readable) are routed to a cross-tenant move instead of a partial copy: the task is flagged for review with the New-MigrationBatch command from the Exchange runbook."
     />
   );
 }

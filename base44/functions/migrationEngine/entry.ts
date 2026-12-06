@@ -51,8 +51,8 @@ function parseWorkloads(project) {
   return ALL_WORKLOADS;
 }
 
-async function runWorkload({ workload, task, srcToken, tgtToken, domain, incrementalFrom }) {
-  const common = { srcToken, tgtToken, sourceId: task.source_id, domain, incrementalFrom };
+async function runWorkload({ workload, task, srcToken, tgtToken, domain, incrementalFrom, forceBatch }) {
+  const common = { srcToken, tgtToken, sourceId: task.source_id, domain, incrementalFrom, forceBatch };
   switch (workload) {
     case 'aad_user':
       return await migrateUser(common);
@@ -145,11 +145,14 @@ export default async function (req: Request): Promise<Response> {
           workload,
           status: { $in: ['completed', 'needs_review'] },
         });
-        items = existing.map((task) => ({
-          source_id: task.source_id,
-          name: task.item_name,
-          identifier: task.identifier,
-        }));
+        // Mailboxes routed to a cross-tenant move are not part of the Graph sync.
+        items = existing
+          .filter((task) => parseJson(task.checkpoint, {}).mode !== 'cross_tenant_move')
+          .map((task) => ({
+            source_id: task.source_id,
+            name: task.item_name,
+            identifier: task.identifier,
+          }));
         if (!items.length) {
           return Response.json({ success: true, processed: [], remaining: [], skipped: 0 });
         }
@@ -213,6 +216,7 @@ export default async function (req: Request): Promise<Response> {
             tgtToken,
             domain,
             incrementalFrom,
+            forceBatch: body?.force_batch === true,
           });
 
           const updated = await base44.entities.MigrationTask.update(task.id, {

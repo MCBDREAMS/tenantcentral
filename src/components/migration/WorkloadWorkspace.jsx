@@ -14,7 +14,16 @@ import useMigrationProject from "@/hooks/useMigrationProject";
 
 const MAX_ROUNDS = 8;
 
-export default function WorkloadWorkspace({ workload, title, subtitle, icon, note, tenants = [], hideHeader = false }) {
+export default function WorkloadWorkspace({
+  workload,
+  title,
+  subtitle,
+  icon,
+  note,
+  tenants = [],
+  hideHeader = false,
+  batchToggle,
+}) {
   const { projects, project, projectId, select, loading, reload } = useMigrationProject();
   const [items, setItems] = useState([]);
   const [selected, setSelected] = useState([]);
@@ -23,6 +32,7 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [forceBatch, setForceBatch] = useState(false);
 
   const loadTasks = async () => {
     if (!projectId) {
@@ -108,6 +118,7 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
           project_id: projectId,
           workload,
           items: queue,
+          force_batch: forceBatch,
         });
         if (res.data?.error) throw new Error(res.data.error);
         queue = res.data?.remaining || [];
@@ -256,6 +267,21 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
           )}
 
           {note && <p className="text-xs text-slate-500 mb-3">{note}</p>}
+
+          {batchToggle && (
+            <label className="flex items-start gap-2.5 text-xs text-slate-600 bg-amber-50/60 border border-amber-200 rounded-lg p-3 mb-4 cursor-pointer">
+              <Checkbox
+                checked={forceBatch}
+                onCheckedChange={setForceBatch}
+                className="mt-0.5"
+                aria-label={batchToggle.label}
+              />
+              <span>
+                <span className="font-medium text-slate-800">{batchToggle.label}</span>{" "}
+                {batchToggle.description}
+              </span>
+            </label>
+          )}
 
           <div className="border border-slate-200 rounded-xl overflow-hidden bg-white mb-6">
             <div className="overflow-x-auto">
