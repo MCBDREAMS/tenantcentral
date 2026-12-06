@@ -1,0 +1,115 @@
+{
+  "name": "MigrationProject",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Project name, e.g. 'Contoso to Fabrikam - Wave 1'"
+    },
+    "source_azure_tenant_id": {
+      "type": "string",
+      "description": "Azure tenant GUID of the source tenant"
+    },
+    "source_tenant_name": {
+      "type": "string"
+    },
+    "target_azure_tenant_id": {
+      "type": "string",
+      "description": "Azure tenant GUID of the target tenant"
+    },
+    "target_tenant_name": {
+      "type": "string"
+    },
+    "workloads": {
+      "type": "string",
+      "description": "JSON array of workloads in scope: aad_user, aad_group, exchange_mailbox, sharepoint_site, teams"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "full",
+        "incremental"
+      ],
+      "enumColors": [
+        "blue",
+        "green"
+      ],
+      "default": "full"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "assessing",
+        "ready",
+        "running",
+        "paused",
+        "completed",
+        "failed"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "blue",
+        "purple",
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "draft"
+    },
+    "assessment_report": {
+      "type": "string",
+      "description": "JSON array of connectivity and permission findings"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_by_email": {
+      "type": "string"
+    },
+    "last_activity": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "name",
+    "source_azure_tenant_id",
+    "target_azure_tenant_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

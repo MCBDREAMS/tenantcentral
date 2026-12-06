@@ -1,0 +1,166 @@
+{
+  "name": "MigrationTask",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "MigrationProject record id"
+    },
+    "project_name": {
+      "type": "string"
+    },
+    "workload": {
+      "type": "string",
+      "enum": [
+        "aad_user",
+        "aad_group",
+        "exchange_mailbox",
+        "sharepoint_site",
+        "teams"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green",
+        "yellow",
+        "pink"
+      ],
+      "default": "aad_user"
+    },
+    "item_name": {
+      "type": "string"
+    },
+    "identifier": {
+      "type": "string",
+      "description": "UPN, mailbox address or site URL"
+    },
+    "source_id": {
+      "type": "string",
+      "description": "Object id of the item in the source tenant"
+    },
+    "target_id": {
+      "type": "string",
+      "description": "Object id of the created item in the target tenant"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed",
+        "failed",
+        "skipped",
+        "needs_review"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "red",
+        "yellow",
+        "yellow"
+      ],
+      "default": "pending"
+    },
+    "phase": {
+      "type": "string",
+      "description": "Current migration phase reported by the engine"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "full",
+        "incremental"
+      ],
+      "enumColors": [
+        "blue",
+        "green"
+      ],
+      "default": "full"
+    },
+    "items_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Objects found in the source (messages, files, list items, members)"
+    },
+    "items_migrated": {
+      "type": "number",
+      "default": 0
+    },
+    "items_failed": {
+      "type": "number",
+      "default": 0
+    },
+    "bytes_total": {
+      "type": "number",
+      "default": 0
+    },
+    "bytes_migrated": {
+      "type": "number",
+      "default": 0
+    },
+    "checkpoint": {
+      "type": "string",
+      "description": "JSON cursor used to resume an incremental sync"
+    },
+    "log": {
+      "type": "string",
+      "description": "JSON array of step-level log entries"
+    },
+    "error": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_sync": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "project_id",
+    "workload",
+    "item_name",
+    "source_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
