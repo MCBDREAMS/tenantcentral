@@ -1,0 +1,51 @@
+import React, { useState } from "react";
+import { Users } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import PageHeader from "@/components/shared/PageHeader";
+import WorkloadWorkspace from "@/components/migration/WorkloadWorkspace";
+
+export default function MigrationIdentity({ tenants = [] }) {
+  const [tab, setTab] = useState("users");
+
+  return (
+    <Tabs value={tab} onValueChange={setTab}>
+      <div className="px-6 pt-6 max-w-7xl mx-auto">
+        <PageHeader
+          title="Azure AD identity migration"
+          subtitle="Users and groups copied into the target tenant over Microsoft Graph"
+          icon={Users}
+          actions={
+            <TabsList>
+              <TabsTrigger value="users">Users</TabsTrigger>
+              <TabsTrigger value="groups">Groups</TabsTrigger>
+            </TabsList>
+          }
+        />
+      </div>
+
+      <TabsContent value="users">
+        <WorkloadWorkspace
+          hideHeader
+          workload="aad_user"
+          title="Users"
+          subtitle="Azure AD user objects"
+          icon={Users}
+          tenants={tenants}
+          note="Users are created with a generated temporary password (visible in each task's step log), their hybrid immutable ID is mapped for identity continuity, and existing accounts are skipped."
+        />
+      </TabsContent>
+
+      <TabsContent value="groups">
+        <WorkloadWorkspace
+          hideHeader
+          workload="aad_group"
+          title="Groups"
+          subtitle="Security and Microsoft 365 groups"
+          icon={Users}
+          tenants={tenants}
+          note="Groups are created with their type, mail and visibility, then source members are mapped to their target accounts by UPN."
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}

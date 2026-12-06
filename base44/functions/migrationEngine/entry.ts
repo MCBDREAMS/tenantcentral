@@ -105,19 +105,9 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ script: buildPowershell(workload, project) });
     }
 
-    if (!workload) return Response.json({ error: 'workload is required' }, { status: 400 });
-    const discover = DISCOVERY[workload];
-    if (!discover) return Response.json({ error: `Unknown workload ${workload}` }, { status: 400 });
-
     const srcToken = await tokenFor(base44, project.source_azure_tenant_id);
 
-    // ── Discovery ────────────────────────────────────────────────────────────
-    if (action === 'discover') {
-      const items = await discover(srcToken);
-      return Response.json({ success: true, workload, items });
-    }
-
-    // ── Assessment ───────────────────────────────────────────────────────────
+    // ── Assessment (covers every workload in scope, so no workload is needed) ──
     if (action === 'assess') {
       const tgtToken = await tokenFor(base44, project.target_azure_tenant_id);
       const findings = [];
@@ -130,6 +120,16 @@ export default async function (req: Request): Promise<Response> {
         status: findings.some((f) => !f.ok && f.check.includes('connectivity')) ? 'draft' : 'ready',
       });
       return Response.json({ success: true, findings });
+    }
+
+    if (!workload) return Response.json({ error: 'workload is required' }, { status: 400 });
+    const discover = DISCOVERY[workload];
+    if (!discover) return Response.json({ error: `Unknown workload ${workload}` }, { status: 400 });
+
+    // ── Discovery ────────────────────────────────────────────────────────────
+    if (action === 'discover') {
+      const items = await discover(srcToken);
+      return Response.json({ success: true, workload, items });
     }
 
     // ── Run / incremental sync ───────────────────────────────────────────────
