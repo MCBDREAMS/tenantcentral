@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -16,9 +16,36 @@ export default function ProjectDialog({ open, onOpenChange, tenants = [], onCrea
   const [mode, setMode] = useState("full");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [options, setOptions] = useState(tenants);
+  const [loadingTenants, setLoadingTenants] = useState(false);
 
-  const source = tenants.find((t) => t.id === sourceId);
-  const target = tenants.find((t) => t.id === targetId);
+  // Load the tenant list directly so the picker always has options, even when the
+  // page receives a scoped (or empty) list from the sidebar.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoadingTenants(true);
+    base44.entities.Tenant.list()
+      .then((list) => {
+        if (!active) return;
+        setOptions(
+          [...list].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
+        );
+      })
+      .catch(() => {
+        if (active) setOptions(tenants);
+      })
+      .finally(() => {
+        if (active) setLoadingTenants(false);
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const source = options.find((t) => t.id === sourceId);
+  const target = options.find((t) => t.id === targetId);
 
   const create = async () => {
     setError("");
@@ -83,12 +110,12 @@ export default function ProjectDialog({ open, onOpenChange, tenants = [], onCrea
               <Label>Source tenant</Label>
               <Select value={sourceId} onValueChange={setSourceId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select tenant" />
+                  <SelectValue placeholder={loadingTenants ? "Loading tenants…" : "Select tenant"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {tenants.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
+                  {options.map((t) => (
+                    <SelectItem key={t.id} value={t.id} disabled={!t.tenant_id}>
+                      {t.domain ? `${t.name} · ${t.domain}` : t.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -98,12 +125,12 @@ export default function ProjectDialog({ open, onOpenChange, tenants = [], onCrea
               <Label>Target tenant</Label>
               <Select value={targetId} onValueChange={setTargetId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select tenant" />
+                  <SelectValue placeholder={loadingTenants ? "Loading tenants…" : "Select tenant"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {tenants.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
+                  {options.map((t) => (
+                    <SelectItem key={t.id} value={t.id} disabled={!t.tenant_id}>
+                      {t.domain ? `${t.name} · ${t.domain}` : t.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -124,10 +151,16 @@ export default function ProjectDialog({ open, onOpenChange, tenants = [], onCrea
             </Select>
           </div>
 
-          {tenants.length === 0 && (
+          {!loadingTenants && options.length === 0 && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
               No tenants are registered yet. Add both tenants under Tenants with their Azure tenant ID and app
               registration before creating a project.
+            </p>
+          )}
+          {!loadingTenants && options.length > 0 && options.every((t) => !t.tenant_id) && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+              None of the registered tenants has an Azure tenant ID yet. Add it on the Tenants page so it can be
+              selected here.
             </p>
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
