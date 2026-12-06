@@ -4,6 +4,7 @@ import { base44 } from "@/api/base44Client";
 import { Users, Mail, Globe, MessageSquare, BarChart2, ArrowRight, ShieldCheck, AlertCircle, ArrowRightLeft } from "lucide-react";
 import PageHeader from "@/components/shared/PageHeader";
 import ProjectBar from "@/components/migration/ProjectBar";
+import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
 import useMigrationProject from "@/hooks/useMigrationProject";
 import { WORKLOAD_LABELS } from "@/components/migration/taskStatus";
 
@@ -75,6 +76,8 @@ export default function MigrationHub({ tenants = [] }) {
       />
 
       <ProjectBar projects={projects} project={project} select={select} tenants={tenants} onChanged={reload} />
+
+      <TenantConsentPanel project={project} onChanged={reload} />
 
       {!loading && !project && (
         <div className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-4 mb-5">

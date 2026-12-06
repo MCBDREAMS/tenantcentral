@@ -1,0 +1,80 @@
+{
+  "name": "TenantConsent",
+  "type": "object",
+  "properties": {
+    "azure_tenant_id": {
+      "type": "string",
+      "description": "Azure tenant GUID the consent was granted in"
+    },
+    "tenant_name": {
+      "type": "string",
+      "description": "Friendly tenant name at the time of consent"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Migration project the consent was started from"
+    },
+    "consented_by": {
+      "type": "string",
+      "description": "App user who started the consent flow"
+    },
+    "consented_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenant_returned": {
+      "type": "string",
+      "description": "Tenant id Microsoft returned after the admin signed in"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "granted",
+        "incomplete",
+        "failed"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "red"
+      ],
+      "default": "granted"
+    },
+    "granted_permissions": {
+      "type": "string",
+      "description": "JSON array of application permissions present on the app token"
+    },
+    "missing_permissions": {
+      "type": "string",
+      "description": "JSON array of required application permissions not yet granted"
+    },
+    "error": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "azure_tenant_id"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
