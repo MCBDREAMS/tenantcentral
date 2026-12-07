@@ -53,13 +53,43 @@ export default async function (req: Request): Promise<Response> {
           { status: 400 },
         );
       }
+      // The consent screen runs in a popup when the browser allows it, so the
+      // callback posts the outcome back to the app instead of navigating away.
+      const headerOrigin = (() => {
+        try {
+          return new URL(req.headers.get('X-Base44-App-Url') || '').origin;
+        } catch {
+          return '';
+        }
+      })();
+      const requestedOrigin = (() => {
+        try {
+          return new URL(String(body?.return_to || '')).origin;
+        } catch {
+          return '';
+        }
+      })();
+      const appOrigin = /^https:\/\//.test(requestedOrigin)
+        ? requestedOrigin
+        : /^https:\/\//.test(headerOrigin)
+          ? headerOrigin
+          : APP_URL;
+      let returnTo = `${APP_URL}/MigrationHub`;
+      try {
+        const requested = new URL(String(body?.return_to || ''));
+        if (requested.origin === appOrigin || requested.origin === APP_URL) returnTo = requested.toString();
+      } catch {
+        // keep the app default
+      }
       const state = await signState({
         project_id: projectId,
         side,
         azure_tenant_id,
         tenant_name: tenant_name || '',
         signed_in_by: user.email,
-        return_to: String(body?.return_to || ''),
+        return_to: returnTo,
+        popup: body?.popup === true,
+        app_origin: appOrigin,
       });
       return Response.json({
         consent_url: adminConsentUrl({

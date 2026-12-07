@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,8 @@ export default function TenantConsentPanel({ project, onChanged }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [awaiting, setAwaiting] = useState("");
+  const popupRef = useRef(null);
 
   // Show the result of a consent round-trip, then clean the query string.
   useEffect(() => {
@@ -44,9 +46,9 @@ export default function TenantConsentPanel({ project, onChanged }) {
     window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
   }, []);
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!project?.id) return;
-    setChecking(true);
+    if (!silent) setChecking(true);
     try {
       const res = await base44.functions.invoke("tenantAuth", {
         action: "status",
@@ -59,7 +61,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
     } catch (e) {
       setError(e.response?.data?.error || e.message || "Could not read the tenant permission status.");
     } finally {
-      setChecking(false);
+      if (!silent) setChecking(false);
     }
   };
 
@@ -68,22 +70,80 @@ export default function TenantConsentPanel({ project, onChanged }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id]);
 
+  // The popup posts the consent outcome back here, so the badges refresh without
+  // reloading the migration page and losing the current workspace.
+  useEffect(() => {
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (!data || data.type !== "tenant-consent") return;
+      setBanner({ ok: !!data.ok, text: data.message || "Consent finished." });
+      setAwaiting("");
+      setBusy("");
+      load();
+      onChanged?.();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id]);
+
+  // Safety net: the permission status is re-checked while consent is pending, and
+  // the wait ends as soon as the popup is closed.
+  useEffect(() => {
+    if (!awaiting) return undefined;
+    const finish = () => {
+      setAwaiting("");
+      setBusy("");
+      load();
+      onChanged?.();
+    };
+    const timer = setInterval(() => {
+      if (popupRef.current && popupRef.current.closed) {
+        finish();
+        return;
+      }
+      load(true);
+    }, 4000);
+    const stop = setTimeout(finish, 5 * 60 * 1000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaiting, project?.id]);
+
   const grant = async (side) => {
     if (!project?.id) return;
     setBusy(side);
     setError("");
     setBanner(null);
+    // Opened up front so the browser does not treat it as a blocked popup.
+    const popup = window.open("", "tenant-consent", "width=920,height=800");
     try {
       const res = await base44.functions.invoke("tenantAuth", {
         action: "start",
         project_id: project.id,
         side,
+        popup: true,
         return_to: window.location.href,
       });
       if (res.data?.error) throw new Error(res.data.error);
-      window.location.href = res.data.consent_url;
+      if (popup && !popup.closed) {
+        popupRef.current = popup;
+        popup.location.href = res.data.consent_url;
+        setAwaiting(side);
+        setBusy("");
+        setBanner({
+          ok: true,
+          text: "Finish the sign-in in the new window. This page updates as soon as consent is granted.",
+        });
+      } else {
+        window.location.href = res.data.consent_url;
+      }
     } catch (e) {
-      setError(e.message || "Could not start the tenant sign-in.");
+      if (popup && !popup.closed) popup.close();
+      setError(e.response?.data?.error || e.message || "Could not start the tenant sign-in.");
       setBusy("");
     }
   };
@@ -219,15 +279,19 @@ export default function TenantConsentPanel({ project, onChanged }) {
                 size="sm"
                 variant={state.status === "granted" ? "outline" : "default"}
                 onClick={() => grant(side)}
-                disabled={!!busy || checking || state.status === "unconfigured"}
+                disabled={!!busy || checking || awaiting === side || state.status === "unconfigured"}
                 className="gap-2 mt-3"
               >
-                {busy === side ? (
+                {busy === side || awaiting === side ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <LogIn className="h-3.5 w-3.5" />
                 )}
-                {state.status === "granted" ? "Grant again" : "Sign in & grant permissions"}
+                {awaiting === side
+                  ? "Waiting for consent…"
+                  : state.status === "granted"
+                    ? "Grant again"
+                    : "Sign in & grant permissions"}
               </Button>
             </div>
           );
