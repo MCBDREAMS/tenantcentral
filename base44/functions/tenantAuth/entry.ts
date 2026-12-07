@@ -3,6 +3,7 @@ import { authorizeAdminAction } from '../../shared/rbacCheck.ts';
 import { getTenantCreds } from '../../shared/graphClient.ts';
 import {
   adminConsentUrl,
+  autoGrantPermissions,
   checkPermissions,
   readConsent,
   signState,
@@ -101,6 +102,17 @@ export default async function (req: Request): Promise<Response> {
         }),
         redirect_uri: REDIRECT_URI,
       });
+    }
+
+    // ── Add the missing permissions and grant consent with the app's token ───
+    if (action === 'auto_grant') {
+      const side = body?.side === 'target' ? 'target' : 'source';
+      const { azure_tenant_id } = sideTenant(project, side);
+      if (!azure_tenant_id) {
+        return Response.json({ error: `The ${side} tenant has no Azure tenant id` }, { status: 400 });
+      }
+      const result = await autoGrantPermissions(base44, azure_tenant_id);
+      return Response.json(result);
     }
 
     // ── Consent + live permission status for both sides ─────────────────────

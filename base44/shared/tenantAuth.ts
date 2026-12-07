@@ -8,7 +8,7 @@
 //
 // Plain module — export only, no Deno.serve.
 
-import { getAccessToken, getTenantCreds } from "./graphClient.ts";
+import { getAccessToken, getTenantCreds, graphGet, graphGetAll, graphPatch, graphPost } from "./graphClient.ts";
 
 const AUTHORITY = "https://login.microsoftonline.com";
 const STATE_TTL_MS = 15 * 60 * 1000;
@@ -137,6 +137,171 @@ export async function checkPermissions(base44, azureTenantId) {
   } catch (e) {
     return { ok: false, error: e.message, granted: [], missing: REQUIRED_PERMISSIONS };
   }
+}
+
+// ── automatic grant ──────────────────────────────────────────────────────────
+//
+// Tries to add the missing application permissions to the app registration and
+// grant tenant-wide consent with the app's own app-only token. Microsoft allows
+// this only when the registration already holds Application.ReadWrite.All (or is
+// an owner of itself) and AppRoleAssignment.ReadWrite.All; otherwise it answers
+// 403 and those two have to be granted once by an administrator. That bootstrap
+// is reported back as `bootstrap` so the UI can say exactly what is blocking it.
+
+const GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000";
+
+function isForbidden(error) {
+  return /(^|\D)403(\D|$)/.test(String(error?.message || ""));
+}
+
+export async function autoGrantPermissions(base44, azureTenantId) {
+  const empty = (error, bootstrap = []) => ({
+    ok: false,
+    error,
+    bootstrap,
+    added: [],
+    assigned: [],
+    still_missing: REQUIRED_PERMISSIONS,
+  });
+
+  const { clientId, clientSecret } = await getTenantCreds(base44, azureTenantId);
+  if (!clientId || !clientSecret) {
+    return empty("No app registration client id/secret is configured for this tenant");
+  }
+
+  let token;
+  try {
+    token = await getAccessToken(azureTenantId, clientId, clientSecret);
+  } catch (e) {
+    return empty(e.message);
+  }
+
+  const missing = REQUIRED_PERMISSIONS.filter((permission) => !decodeRoles(token).includes(permission));
+  if (!missing.length) {
+    return { ok: true, error: "", bootstrap: [], added: [], assigned: [], still_missing: [] };
+  }
+
+  let graphSp;
+  let app;
+  try {
+    [graphSp, app] = await Promise.all([
+      graphGet(token, `/servicePrincipals(appId='${GRAPH_APP_ID}')`),
+      graphGet(token, `/applications(appId='${clientId}')`),
+    ]);
+  } catch (e) {
+    return empty(
+      `Could not read the app registration: ${e.message}`,
+      isForbidden(e) ? ["Application.ReadWrite.All"] : [],
+    );
+  }
+
+  const roles = (graphSp.appRoles || []).filter((role) => (role.allowedMemberTypes || []).includes("Application"));
+  const byName = new Map(roles.map((role) => [role.value, role]));
+
+  // Rebuild requiredResourceAccess, keeping every other API entry untouched.
+  const required = (app.requiredResourceAccess || []).map((entry) => ({
+    resourceAppId: entry.resourceAppId,
+    resourceAccess: (entry.resourceAccess || []).map((access) => ({ id: access.id, type: access.type })),
+  }));
+  let graphEntry = required.find((entry) => entry.resourceAppId === GRAPH_APP_ID);
+  if (!graphEntry) {
+    graphEntry = { resourceAppId: GRAPH_APP_ID, resourceAccess: [] };
+    required.push(graphEntry);
+  }
+
+  const added = [];
+  const wanted = [];
+  for (const name of missing) {
+    const role = byName.get(name);
+    if (!role) continue;
+    wanted.push(role);
+    if (!graphEntry.resourceAccess.some((access) => access.id === role.id)) {
+      graphEntry.resourceAccess.push({ id: role.id, type: "Role" });
+      added.push(name);
+    }
+  }
+  if (!wanted.length) {
+    return empty("None of the missing permission names exist on Microsoft Graph");
+  }
+
+  if (added.length) {
+    try {
+      await graphPatch(token, `/applications/${app.id}`, { requiredResourceAccess: required });
+    } catch (e) {
+      return empty(
+        `Microsoft refused to add the permissions to the app registration: ${e.message}`,
+        isForbidden(e) ? ["Application.ReadWrite.All"] : [],
+      );
+    }
+  }
+
+  // The client service principal must exist before consent can be assigned.
+  let clientSp = null;
+  try {
+    clientSp = await graphGet(token, `/servicePrincipals(appId='${clientId}')`);
+  } catch (e) {
+    if (isForbidden(e)) {
+      return empty(
+        `Could not read the app's service principal: ${e.message}`,
+        ["AppRoleAssignment.ReadWrite.All"],
+      );
+    }
+  }
+  if (!clientSp) {
+    try {
+      clientSp = await graphPost(token, "/servicePrincipals", { appId: clientId });
+    } catch (e) {
+      return empty(
+        `Could not create the app's service principal in this tenant: ${e.message}`,
+        isForbidden(e) ? ["Application.ReadWrite.All"] : [],
+      );
+    }
+  }
+
+  let existing = [];
+  try {
+    existing = await graphGetAll(token, `/servicePrincipals/${graphSp.id}/appRoleAssignedTo`);
+  } catch (e) {
+    return empty(
+      `Could not read the existing consent assignments: ${e.message}`,
+      isForbidden(e) ? ["AppRoleAssignment.ReadWrite.All"] : [],
+    );
+  }
+  const have = new Set(
+    existing.filter((assignment) => assignment.principalId === clientSp.id).map((assignment) => assignment.appRoleId),
+  );
+
+  const assigned = [];
+  let consentError = "";
+  let consentBlocked = false;
+  for (const role of wanted) {
+    if (have.has(role.id)) {
+      assigned.push(role.value);
+      continue;
+    }
+    try {
+      await graphPost(token, `/servicePrincipals/${graphSp.id}/appRoleAssignedTo`, {
+        principalId: clientSp.id,
+        resourceId: graphSp.id,
+        appRoleId: role.id,
+      });
+      assigned.push(role.value);
+    } catch (e) {
+      consentError = e.message;
+      consentBlocked = isForbidden(e);
+      if (consentBlocked) break;
+    }
+  }
+
+  const after = await checkPermissions(base44, azureTenantId);
+  return {
+    ok: after.missing.length === 0,
+    error: consentError,
+    bootstrap: consentBlocked ? ["AppRoleAssignment.ReadWrite.All"] : [],
+    added,
+    assigned,
+    still_missing: after.missing,
+  };
 }
 
 export async function saveConsent(base44, record) {

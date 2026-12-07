@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ShieldCheck, LogIn, Loader2, RefreshCw, CheckCircle2, AlertCircle, Copy, Check } from "lucide-react";
+import { ShieldCheck, LogIn, Loader2, RefreshCw, CheckCircle2, AlertCircle, Copy, Check, Zap } from "lucide-react";
 import MissingPermissionsFix from "@/components/migration/MissingPermissionsFix";
 
 const STATUS = {
@@ -160,6 +160,50 @@ export default function TenantConsentPanel({ project, onChanged }) {
     onChanged?.();
   };
 
+  // Adds the missing permissions and grants consent using the app's own token. If
+  // Microsoft answers 403 the registration lacks the two bootstrap permissions, and
+  // the response says which ones so the panel can point at the script.
+  const autoGrant = async (side) => {
+    if (!project?.id) return;
+    setBusy(`auto-${side}`);
+    setError("");
+    setBanner(null);
+    try {
+      const res = await base44.functions.invoke("tenantAuth", {
+        action: "auto_grant",
+        project_id: project.id,
+        side,
+      });
+      if (res.data?.error && !res.data?.bootstrap?.length) throw new Error(res.data.error);
+      const data = res.data || {};
+      if (data.bootstrap?.length) {
+        setBanner({
+          ok: false,
+          text: `Microsoft blocked the automatic grant: the app registration needs ${data.bootstrap.join(
+            " and ",
+          )} granted once by an administrator. Run the script below once, then press Recheck — after that this button works on its own.`,
+        });
+      } else {
+        setBanner({
+          ok: true,
+          text: `${data.assigned?.length || 0} permission(s) granted automatically${
+            data.added?.length ? `, ${data.added.length} added to the app registration` : ""
+          }. ${
+            data.still_missing?.length
+              ? `${data.still_missing.length} still pending — Microsoft refreshes app tokens within a minute, press Recheck shortly.`
+              : "All migration permissions are now in place."
+          }`,
+        });
+      }
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setError(e.response?.data?.error || e.message || "The automatic grant failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const copyRedirect = async () => {
     try {
       await navigator.clipboard.writeText(redirectUri);
@@ -271,9 +315,25 @@ export default function TenantConsentPanel({ project, onChanged }) {
                     ))}
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1.5">
-                    Consent only covers permissions the app registration already declares. Add them below, then grant
-                    consent again.
+                    Consent only covers permissions the app registration already declares. Try the automatic grant
+                    first; use the script only if Microsoft blocks it.
                   </p>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="gap-2"
+                      onClick={() => autoGrant(side)}
+                      disabled={!!busy || checking}
+                    >
+                      {busy === `auto-${side}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Zap className="h-3.5 w-3.5" />
+                      )}
+                      Grant automatically
+                    </Button>
+                  </div>
                   <MissingPermissionsFix clientId={state.client_id} missing={missing} />
                 </div>
               )}
