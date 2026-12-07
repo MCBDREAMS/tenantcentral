@@ -21,6 +21,7 @@ import MigrationIdentity from './pages/MigrationIdentity';
 import MigrationMailbox from './pages/MigrationMailbox';
 import MigrationSharePoint from './pages/MigrationSharePoint';
 import MigrationReports from './pages/MigrationReports';
+import MigrationLogs from './pages/MigrationLogs';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { AnimatePresence, motion } from 'framer-motion';
 import React, { Suspense } from 'react';
@@ -90,6 +91,7 @@ const AnimatedRoutes = () => {
             <Route path="/MigrationMailbox" element={<LayoutWrapper currentPageName="MigrationMailbox"><MigrationMailbox /></LayoutWrapper>} />
             <Route path="/MigrationSharePoint" element={<LayoutWrapper currentPageName="MigrationSharePoint"><MigrationSharePoint /></LayoutWrapper>} />
             <Route path="/MigrationReports" element={<LayoutWrapper currentPageName="MigrationReports"><MigrationReports /></LayoutWrapper>} />
+            <Route path="/MigrationLogs" element={<LayoutWrapper currentPageName="MigrationLogs"><MigrationLogs /></LayoutWrapper>} />
             <Route path="/register" element={<ClientRegister />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>

@@ -295,10 +295,21 @@ export default async function (req: Request): Promise<Response> {
           });
           processed.push(updated);
         } catch (error) {
+          // A crashed batch still leaves a step entry, so the failure shows up in
+          // the migration log stream with its message and timestamp.
+          const previousLog = parseJson(task.log, []);
           const failed = await base44.entities.MigrationTask.update(task.id, {
             status: 'failed',
             phase: 'failed',
             error: error.message,
+            log: JSON.stringify([
+              ...(Array.isArray(previousLog) ? previousLog : []),
+              {
+                at: new Date().toISOString(),
+                step: incremental ? 'incremental sync' : 'migration',
+                error: error.message,
+              },
+            ]),
             completed_at: new Date().toISOString(),
           });
           processed.push(failed);

@@ -101,7 +101,8 @@ const navSections = [
   { group: "Workloads", name: "Azure AD Users & Groups", icon: Users, page: "MigrationIdentity" },
   { group: "Workloads", name: "Exchange Mailboxes", icon: Mail, page: "MigrationMailbox" },
   { group: "Workloads", name: "SharePoint & Teams", icon: Globe, page: "MigrationSharePoint" },
-  { group: "Reporting", name: "Migration Reporting", icon: BarChart2, page: "MigrationReports" }]
+  { group: "Reporting", name: "Migration Reporting", icon: BarChart2, page: "MigrationReports" },
+  { group: "Reporting", name: "Migration Logs", icon: ClipboardList, page: "MigrationLogs" }]
 
 },
 {
