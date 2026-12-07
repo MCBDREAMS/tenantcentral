@@ -48,7 +48,7 @@ export default function MigrationIdentity({ tenants = [] }) {
           subtitle="Security and Microsoft 365 groups"
           icon={Users}
           tenants={tenants}
-          note="Groups are created with their type, mail and visibility, then source members are mapped to their target accounts by UPN."
+          note="Users are migrated before groups: groups are created with their type, mail and visibility, then source members are mapped to the target accounts created in the user step."
         />
       </TabsContent>
     </Tabs>

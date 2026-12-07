@@ -12,6 +12,7 @@ import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
 import WorkloadControls from "@/components/migration/WorkloadControls";
 import MigrationDryRunReport from "@/components/migration/MigrationDryRunReport";
 import MigrationStartDialog from "@/components/migration/MigrationStartDialog";
+import UserPrerequisitePanel from "@/components/migration/UserPrerequisitePanel";
 import useMigrationProject from "@/hooks/useMigrationProject";
 import useMigrationTasks from "@/hooks/useMigrationTasks";
 import useMigrationExecution from "@/hooks/useMigrationExecution";
@@ -129,6 +130,15 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
               </div>
             ))}
           </div>
+
+          {workload === "aad_group" && (
+            <UserPrerequisitePanel
+              projectId={projectId}
+              groupTasks={runnable}
+              busy={busy}
+              onChanged={async () => { await data.refresh(); await reload(); }}
+            />
+          )}
 
           <WorkloadControls busy={busy} selected={selectedTasks.length} runnable={runnable.length} done={stats.done}
             search={search} setSearch={setSearch} discover={discover} start={() => setStartTasks(runnable)}

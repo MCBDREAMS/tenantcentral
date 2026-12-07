@@ -177,6 +177,22 @@ export default async function (req: Request): Promise<Response> {
 
     // ── Run / incremental sync ───────────────────────────────────────────────
     if (action === 'run' || action === 'sync') {
+      // Groups map their members to target accounts by UPN, so the users must be
+      // created in the target first. Block a group run while user migration is
+      // still outstanding instead of returning groups with every member skipped.
+      if (workload === 'aad_group' && action === 'run') {
+        const outstandingUsers = await base44.entities.MigrationTask.filter({
+          project_id: projectId,
+          workload: 'aad_user',
+          status: { $in: ['pending', 'in_progress'] },
+        });
+        if (outstandingUsers.length) {
+          return Response.json({
+            error: `Migrate users first: ${outstandingUsers.length} user task(s) are still pending in this project. Run the user migration, then start the groups.`,
+          }, { status: 400 });
+        }
+      }
+
       const tgtToken = await tokenFor(base44, project.target_azure_tenant_id);
       const domain = await targetDomain(tgtToken);
       const incremental = action === 'sync' || body?.incremental === true;
