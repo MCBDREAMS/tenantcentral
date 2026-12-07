@@ -8,7 +8,7 @@ import { base44 } from "@/api/base44Client";
 // of living in this browser's session storage.
 export default function useMigrationProject() {
   const [projects, setProjects] = useState([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(() => new URLSearchParams(window.location.search).get("project") || "");
   const [loading, setLoading] = useState(true);
 
   const reload = async () => {
@@ -30,6 +30,9 @@ export default function useMigrationProject() {
 
   const select = (id) => {
     setProjectId(id);
+    const params = new URLSearchParams(window.location.search);
+    params.set("project", id);
+    window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
     // Stamp the project so every other device resolves it as the current one.
     base44.entities.MigrationProject.update(id, { last_activity: new Date().toISOString() }).catch(() => {
       // selection stays local if this user may not update the project

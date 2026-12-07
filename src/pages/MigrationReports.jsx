@@ -8,11 +8,16 @@ import TaskTable from "@/components/migration/TaskTable";
 import useMigrationProject from "@/hooks/useMigrationProject";
 import { WORKLOAD_LABELS, statusMeta } from "@/components/migration/taskStatus";
 import { exportToCSV } from "@/components/shared/exportUtils";
+import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
+import MigrationDryRunReport from "@/components/migration/MigrationDryRunReport";
+import MigrationStartDialog from "@/components/migration/MigrationStartDialog";
+import useMigrationExecution from "@/hooks/useMigrationExecution";
 
 export default function MigrationReports({ tenants = [] }) {
   const { projects, project, projectId, select, loading, reload } = useMigrationProject();
   const [tasks, setTasks] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [startTasks, setStartTasks] = useState(null);
 
   const loadTasks = async () => {
     if (!projectId) {
@@ -25,6 +30,9 @@ export default function MigrationReports({ tenants = [] }) {
     );
     setTasks(page.items || []);
   };
+
+  const execution = useMigrationExecution({ project, onChanged: async () => { await loadTasks(); await reload(); } });
+  useEffect(() => { setStartTasks(null); }, [projectId]);
 
   useEffect(() => {
     loadTasks();
@@ -118,6 +126,7 @@ export default function MigrationReports({ tenants = [] }) {
       />
 
       <ProjectBar projects={projects} project={project} select={select} tenants={tenants} onChanged={reload} />
+      <TenantConsentPanel key={projectId || "none"} project={project} onChanged={reload} />
 
       {!loading && !project && (
         <div className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-4">
@@ -175,9 +184,14 @@ export default function MigrationReports({ tenants = [] }) {
             <h2 className="text-sm font-semibold text-slate-700">All migration tasks</h2>
             <span className="text-xs text-slate-400">{tasks.length} record(s)</span>
           </div>
+          {execution.message && <p role="status" className="text-sm text-foreground bg-muted rounded-lg p-3 mb-4">{execution.message}</p>}
+          {execution.error && <p role="alert" className="text-sm text-destructive border border-destructive/30 rounded-lg p-3 mb-4">{execution.error}</p>}
+          <MigrationDryRunReport report={execution.report} />
           <div className="mb-6">
-            <TaskTable tasks={tasks} emptyMessage="No tasks yet — start a migration from one of the workload pages." />
+            <TaskTable tasks={tasks} emptyMessage="No tasks yet — discover items from one of the workload pages."
+              busy={execution.busy} onStart={(task) => setStartTasks([task])} onDryRun={(task) => execution.execute("dry_run", [task])} />
           </div>
+          <MigrationStartDialog tasks={startTasks} project={project} onClose={() => setStartTasks(null)} onConfirm={() => { const queue = startTasks; setStartTasks(null); execution.execute("run", queue); }} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-white border border-slate-200 rounded-xl p-4">

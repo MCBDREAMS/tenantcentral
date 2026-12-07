@@ -10,7 +10,7 @@ const STATUS = {
     label: "Consent given, permissions missing",
     className: "bg-amber-50 text-amber-700 border-amber-200",
   },
-  none: { label: "Not signed in", className: "bg-slate-100 text-slate-600 border-slate-200" },
+  none: { label: "Not verified", className: "bg-slate-100 text-slate-600 border-slate-200" },
   unconfigured: { label: "No tenant id", className: "bg-red-50 text-red-700 border-red-200" },
 };
 
@@ -21,6 +21,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
   const [banner, setBanner] = useState(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [checking, setChecking] = useState(true);
 
   // Show the result of a consent round-trip, then clean the query string.
   useEffect(() => {
@@ -45,6 +46,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
 
   const load = async () => {
     if (!project?.id) return;
+    setChecking(true);
     try {
       const res = await base44.functions.invoke("tenantAuth", {
         action: "status",
@@ -55,7 +57,9 @@ export default function TenantConsentPanel({ project, onChanged }) {
       setRedirectUri(res.data?.redirect_uri || "");
       setError("");
     } catch (e) {
-      setError(e.message || "Could not read the tenant permission status.");
+      setError(e.response?.data?.error || e.message || "Could not read the tenant permission status.");
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -74,7 +78,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
         action: "start",
         project_id: project.id,
         side,
-        return_to: window.location.origin + window.location.pathname,
+        return_to: window.location.href,
       });
       if (res.data?.error) throw new Error(res.data.error);
       window.location.href = res.data.consent_url;
@@ -101,7 +105,12 @@ export default function TenantConsentPanel({ project, onChanged }) {
     }
   };
 
-  if (!project) return null;
+  if (!project) return (
+    <section className="bg-card border border-border rounded-xl p-4 mb-5">
+      <h2 className="text-sm font-semibold text-foreground">Tenant permissions</h2>
+      <p className="text-xs text-muted-foreground mt-2">Select a migration project above to view and grant its source and target tenant permissions.</p>
+    </section>
+  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 mb-5">
@@ -113,8 +122,8 @@ export default function TenantConsentPanel({ project, onChanged }) {
             sign in to each tenant once to grant the migration permissions
           </span>
         </div>
-        <Button variant="ghost" size="sm" onClick={recheck} disabled={!!busy} className="gap-2">
-          {busy === "recheck" ? (
+        <Button variant="ghost" size="sm" onClick={recheck} disabled={!!busy || checking} className="gap-2">
+          {checking || busy === "recheck" ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
@@ -164,7 +173,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
                   <p className="text-sm font-medium text-slate-800 truncate">{name}</p>
                 </div>
                 <Badge variant="outline" className={`${meta.className} text-[11px] shrink-0`}>
-                  {meta.label}
+                  {checking ? "Checking permissions…" : error && !state.status ? "Status unavailable" : meta.label}
                 </Badge>
               </div>
 
@@ -196,12 +205,21 @@ export default function TenantConsentPanel({ project, onChanged }) {
               {state.permissions?.error && (
                 <p className="text-[11px] text-red-600 mt-1.5 break-words">{state.permissions.error}</p>
               )}
+              {state.permissions && (
+                <details className="mt-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-primary">View granted permissions ({state.permissions.granted?.length || 0})</summary>
+                  <ul className="mt-2 space-y-1 text-muted-foreground break-all">
+                    {(state.permissions.granted || []).map((permission) => <li key={permission}>{permission}</li>)}
+                    {!state.permissions.granted?.length && <li>No application permission claims were returned.</li>}
+                  </ul>
+                </details>
+              )}
 
               <Button
                 size="sm"
                 variant={state.status === "granted" ? "outline" : "default"}
                 onClick={() => grant(side)}
-                disabled={!!busy || state.status === "unconfigured"}
+                disabled={!!busy || checking || state.status === "unconfigured"}
                 className="gap-2 mt-3"
               >
                 {busy === side ? (

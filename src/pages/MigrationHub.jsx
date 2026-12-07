@@ -35,22 +35,23 @@ const WORKLOAD_CARDS = [
     title: "Microsoft Teams",
     description: "Teams, channels and membership structure in the target tenant.",
     icon: MessageSquare,
-    to: "/MigrationSharePoint",
+    to: "/MigrationSharePoint?tab=teams",
   },
 ];
 
 export default function MigrationHub({ tenants = [] }) {
   const { projects, project, projectId, select, loading, reload } = useMigrationProject();
-  const [tasks, setTasks] = useState([]);
+  const [summary, setSummary] = useState({ workloads: [], completed: [], attention: 0 });
 
   useEffect(() => {
-    if (!projectId) {
-      setTasks([]);
-      return;
-    }
-    base44.entities.MigrationTask.filter({ project_id: projectId }, { limit: 200 }).then((page) =>
-      setTasks(page.items || []),
-    );
+    let active = true;
+    if (!projectId) { setSummary({ workloads: [], completed: [], attention: 0 }); return; }
+    Promise.all([
+      base44.entities.MigrationTask.aggregate({ query: { project_id: projectId }, groupBy: "workload", sum: ["items_migrated"] }),
+      base44.entities.MigrationTask.aggregate({ query: { project_id: projectId, status: "completed" }, groupBy: "workload" }),
+      base44.entities.MigrationTask.count({ project_id: projectId, status: { $in: ["failed", "needs_review"] } }),
+    ]).then(([all, done, attention]) => { if (active) setSummary({ workloads: all.rows || [], completed: done.rows || [], attention }); });
+    return () => { active = false; };
   }, [projectId, projects]);
 
   const findings = (() => {
@@ -63,9 +64,10 @@ export default function MigrationHub({ tenants = [] }) {
     }
   })();
 
-  const completed = tasks.filter((t) => t.status === "completed").length;
-  const attention = tasks.filter((t) => t.status === "failed" || t.status === "needs_review").length;
-  const objects = tasks.reduce((sum, t) => sum + (Number(t.items_migrated) || 0), 0);
+  const total = summary.workloads.reduce((sum, row) => sum + row.count, 0);
+  const completed = summary.completed.reduce((sum, row) => sum + row.count, 0);
+  const attention = summary.attention;
+  const objects = summary.workloads.reduce((sum, row) => sum + (row.sum_items_migrated || 0), 0);
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -77,7 +79,7 @@ export default function MigrationHub({ tenants = [] }) {
 
       <ProjectBar projects={projects} project={project} select={select} tenants={tenants} onChanged={reload} />
 
-      <TenantConsentPanel project={project} onChanged={reload} />
+      <TenantConsentPanel key={projectId || "none"} project={project} onChanged={reload} />
 
       {!loading && !project && (
         <div className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-4 mb-5">
@@ -90,7 +92,7 @@ export default function MigrationHub({ tenants = [] }) {
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
             {[
-              { label: "Tasks", value: tasks.length },
+              { label: "Tasks", value: total },
               { label: "Completed", value: completed },
               { label: "Objects copied", value: objects },
               { label: "Needs attention", value: attention },
@@ -104,14 +106,13 @@ export default function MigrationHub({ tenants = [] }) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
             {WORKLOAD_CARDS.map((card) => {
-              const related = tasks.filter((t) =>
-                card.key === "aad_user" ? t.workload === "aad_user" || t.workload === "aad_group" : t.workload === card.key,
-              );
-              const done = related.filter((t) => t.status === "completed").length;
+              const matches = (row) => card.key === "aad_user" ? ["aad_user", "aad_group"].includes(row.workload) : row.workload === card.key;
+              const related = summary.workloads.filter(matches).reduce((sum, row) => sum + row.count, 0);
+              const done = summary.completed.filter(matches).reduce((sum, row) => sum + row.count, 0);
               return (
                 <Link
                   key={card.key}
-                  to={card.to}
+                  to={`${card.to}${card.to.includes("?") ? "&" : "?"}project=${encodeURIComponent(projectId)}`}
                   className="group bg-white border border-slate-200 rounded-xl p-4 hover:border-primary/40 hover:shadow-sm transition-all"
                 >
                   <div className="flex items-start gap-3">
@@ -125,15 +126,16 @@ export default function MigrationHub({ tenants = [] }) {
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5">{card.description}</p>
                       <p className="text-[11px] text-slate-400 mt-2">
-                        {done} of {related.length} task(s) completed
+                        {done} of {related} task(s) completed
                       </p>
+                      <p className="text-xs font-medium text-primary mt-2">View tasks · Start / Dry run</p>
                     </div>
                   </div>
                 </Link>
               );
             })}
             <Link
-              to="/MigrationReports"
+              to={`/MigrationReports?project=${encodeURIComponent(projectId)}`}
               className="group bg-slate-900 text-white rounded-xl p-4 hover:bg-slate-800 transition-colors"
             >
               <div className="flex items-start gap-3">

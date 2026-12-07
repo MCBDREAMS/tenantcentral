@@ -15,6 +15,7 @@ import {
   migrateUser,
 } from '../../shared/migrationWorkloads.ts';
 import { buildPowershell } from '../../shared/migrationPowershell.ts';
+import { dryRunMigration } from '../../shared/migrationDryRun.ts';
 
 const DISCOVERY = {
   aad_user: discoverUsers,
@@ -162,6 +163,16 @@ export default async function (req: Request): Promise<Response> {
       const items = await discover(srcToken);
       const created = await persistDiscovered(base44, project, workload, items);
       return Response.json({ success: true, workload, items, created });
+    }
+
+    // Dry runs are isolated from every entity update and Graph migration handler.
+    if (action === 'dry_run') {
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length || items.length > 500 || items.some((item) => !item || typeof item.source_id !== 'string' || !item.source_id.trim() || item.source_id.length > 500)) {
+        return Response.json({ error: 'Select between 1 and 500 valid source items for a dry run.' }, { status: 400 });
+      }
+      const tgtToken = await tokenFor(base44, project.target_azure_tenant_id);
+      return Response.json(await dryRunMigration({ workload, items, srcToken, tgtToken, forceBatch: body.force_batch === true }));
     }
 
     // ── Run / incremental sync ───────────────────────────────────────────────

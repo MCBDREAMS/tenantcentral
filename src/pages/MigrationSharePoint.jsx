@@ -5,10 +5,15 @@ import PageHeader from "@/components/shared/PageHeader";
 import WorkloadWorkspace from "@/components/migration/WorkloadWorkspace";
 
 export default function MigrationSharePoint({ tenants = [] }) {
-  const [tab, setTab] = useState("sites");
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get("tab") === "teams" ? "teams" : "sites");
 
   return (
-    <Tabs value={tab} onValueChange={setTab}>
+    <Tabs value={tab} onValueChange={(value) => {
+      setTab(value);
+      const params = new URLSearchParams(window.location.search);
+      params.set("tab", value);
+      window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+    }}>
       <div className="px-6 pt-6 max-w-7xl mx-auto">
         <PageHeader
           title="SharePoint & Teams content migration"
