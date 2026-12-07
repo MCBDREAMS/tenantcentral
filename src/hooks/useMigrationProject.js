@@ -1,18 +1,14 @@
 import { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 
-const KEY = "migration_project_id";
-
 // Shared active-project selection for every Migration page.
+//
+// The selection is recorded on the project record itself (last_activity), so the
+// current project is the same on every device and for every administrator instead
+// of living in this browser's session storage.
 export default function useMigrationProject() {
   const [projects, setProjects] = useState([]);
-  const [projectId, setProjectId] = useState(() => {
-    try {
-      return sessionStorage.getItem(KEY) || "";
-    } catch {
-      return "";
-    }
-  });
+  const [projectId, setProjectId] = useState("");
   const [loading, setLoading] = useState(true);
 
   const reload = async () => {
@@ -23,13 +19,7 @@ export default function useMigrationProject() {
     setProjects(sorted);
     setProjectId((current) => {
       const valid = sorted.find((p) => p.id === current);
-      const next = valid?.id || sorted[0]?.id || "";
-      try {
-        if (next) sessionStorage.setItem(KEY, next);
-      } catch {
-        // private mode — selection simply is not persisted
-      }
-      return next;
+      return valid?.id || sorted[0]?.id || "";
     });
     setLoading(false);
   };
@@ -39,12 +29,11 @@ export default function useMigrationProject() {
   }, []);
 
   const select = (id) => {
-    try {
-      sessionStorage.setItem(KEY, id);
-    } catch {
-      // ignore
-    }
     setProjectId(id);
+    // Stamp the project so every other device resolves it as the current one.
+    base44.entities.MigrationProject.update(id, { last_activity: new Date().toISOString() }).catch(() => {
+      // selection stays local if this user may not update the project
+    });
   };
 
   const project = projects.find((p) => p.id === projectId) || null;
