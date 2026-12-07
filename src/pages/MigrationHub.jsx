@@ -1,56 +1,27 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import { Users, Mail, Globe, MessageSquare, BarChart2, ArrowRight, ShieldCheck, AlertCircle, ArrowRightLeft } from "lucide-react";
+import { BarChart2, ArrowRight, ShieldCheck, AlertCircle, ArrowRightLeft } from "lucide-react";
 import PageHeader from "@/components/shared/PageHeader";
 import ProjectBar from "@/components/migration/ProjectBar";
 import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
+import WorkflowSections from "@/components/migration/WorkflowSections";
 import useMigrationProject from "@/hooks/useMigrationProject";
 import { WORKLOAD_LABELS } from "@/components/migration/taskStatus";
 
-const WORKLOAD_CARDS = [
-  {
-    key: "aad_user",
-    title: "Azure AD users & groups",
-    description: "Users, security and Microsoft 365 groups, membership, hybrid immutable IDs.",
-    icon: Users,
-    to: "/MigrationIdentity",
-  },
-  {
-    key: "exchange_mailbox",
-    title: "Exchange 365 mailboxes",
-    description: "Mailbox settings, inbox rules, folders, messages and attachments.",
-    icon: Mail,
-    to: "/MigrationMailbox",
-  },
-  {
-    key: "sharepoint_site",
-    title: "SharePoint sites",
-    description: "Sites, document libraries, lists, metadata, permissions, Teams-backed sites.",
-    icon: Globe,
-    to: "/MigrationSharePoint",
-  },
-  {
-    key: "teams",
-    title: "Microsoft Teams",
-    description: "Teams, channels and membership structure in the target tenant.",
-    icon: MessageSquare,
-    to: "/MigrationSharePoint?tab=teams",
-  },
-];
-
 export default function MigrationHub({ tenants = [] }) {
   const { projects, project, projectId, select, loading, reload } = useMigrationProject();
-  const [summary, setSummary] = useState({ workloads: [], completed: [], attention: 0 });
+  const [summary, setSummary] = useState({ workloads: [], completed: [], pending: [], attention: 0 });
 
   useEffect(() => {
     let active = true;
-    if (!projectId) { setSummary({ workloads: [], completed: [], attention: 0 }); return; }
+    if (!projectId) { setSummary({ workloads: [], completed: [], pending: [], attention: 0 }); return; }
     Promise.all([
       base44.entities.MigrationTask.aggregate({ query: { project_id: projectId }, groupBy: "workload", sum: ["items_migrated"] }),
       base44.entities.MigrationTask.aggregate({ query: { project_id: projectId, status: "completed" }, groupBy: "workload" }),
       base44.entities.MigrationTask.count({ project_id: projectId, status: { $in: ["failed", "needs_review"] } }),
-    ]).then(([all, done, attention]) => { if (active) setSummary({ workloads: all.rows || [], completed: done.rows || [], attention }); });
+      base44.entities.MigrationTask.aggregate({ query: { project_id: projectId, status: { $in: ["pending", "failed", "needs_review"] } }, groupBy: "workload" }),
+    ]).then(([all, done, attention, pending]) => { if (active) setSummary({ workloads: all.rows || [], completed: done.rows || [], pending: pending.rows || [], attention }); });
     return () => { active = false; };
   }, [projectId, projects]);
 
@@ -104,56 +75,33 @@ export default function MigrationHub({ tenants = [] }) {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
-            {WORKLOAD_CARDS.map((card) => {
-              const matches = (row) => card.key === "aad_user" ? ["aad_user", "aad_group"].includes(row.workload) : row.workload === card.key;
-              const related = summary.workloads.filter(matches).reduce((sum, row) => sum + row.count, 0);
-              const done = summary.completed.filter(matches).reduce((sum, row) => sum + row.count, 0);
-              return (
-                <Link
-                  key={card.key}
-                  to={`${card.to}${card.to.includes("?") ? "&" : "?"}project=${encodeURIComponent(projectId)}`}
-                  className="group bg-white border border-slate-200 rounded-xl p-4 hover:border-primary/40 hover:shadow-sm transition-all"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                      <card.icon className="h-5 w-5 text-primary" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-slate-800">{card.title}</h3>
-                        <ArrowRight className="h-4 w-4 text-slate-300 group-hover:text-primary transition-colors" />
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">{card.description}</p>
-                      <p className="text-[11px] text-slate-400 mt-2">
-                        {done} of {related} task(s) completed
-                      </p>
-                      <p className="text-xs font-medium text-primary mt-2">View tasks · Start / Dry run</p>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-            <Link
-              to={`/MigrationReports?project=${encodeURIComponent(projectId)}`}
-              className="group bg-slate-900 text-white rounded-xl p-4 hover:bg-slate-800 transition-colors"
-            >
-              <div className="flex items-start gap-3">
-                <div className="h-10 w-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                  <BarChart2 className="h-5 w-5 text-white" />
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">Migration reporting</h3>
-                    <ArrowRight className="h-4 w-4 text-white/40 group-hover:text-white transition-colors" />
-                  </div>
-                  <p className="text-xs text-white/70 mt-0.5">
-                    Per-workload progress, failures, incremental sync history and CSV export.
-                  </p>
-                </div>
+          <WorkflowSections
+            projectId={projectId}
+            totals={summary.workloads}
+            completed={summary.completed}
+            pending={summary.pending}
+            onRan={reload}
+          />
+
+          <Link
+            to={`/MigrationReports?project=${encodeURIComponent(projectId)}`}
+            className="group bg-slate-900 text-white rounded-xl p-4 mb-6 hover:bg-slate-800 transition-colors"
+          >
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                <BarChart2 className="h-5 w-5 text-white" />
               </div>
-            </Link>
-          </div>
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Migration reporting</h3>
+                  <ArrowRight className="h-4 w-4 text-white/40 group-hover:text-white transition-colors" />
+                </div>
+                <p className="text-xs text-white/70 mt-0.5">
+                  Per-workload progress, failures, incremental sync history and CSV export.
+                </p>
+              </div>
+            </div>
+          </Link>
 
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-3">
