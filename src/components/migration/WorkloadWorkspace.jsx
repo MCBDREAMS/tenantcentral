@@ -6,6 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import ProjectBar from "@/components/migration/ProjectBar";
 import TaskTable from "@/components/migration/TaskTable";
 import SelectionToolbar from "@/components/migration/SelectionToolbar";
+import WorkloadMethodPanel from "@/components/migration/WorkloadMethodPanel";
 import PowerShellPanel from "@/components/migration/PowerShellPanel";
 import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
 import WorkloadControls from "@/components/migration/WorkloadControls";
@@ -94,6 +95,8 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
   return (
     <div className="p-6 max-w-7xl mx-auto">
       {!hideHeader && <PageHeader title={title} subtitle={subtitle} icon={icon} />}
+
+      <WorkloadMethodPanel workload={workload} />
 
       <ProjectBar
         projects={projects}

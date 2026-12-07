@@ -4,6 +4,35 @@
 const GLOBAL_CLIENT_ID = Deno.env.get("AZURE_CLIENT_ID");
 const GLOBAL_CLIENT_SECRET = Deno.env.get("AZURE_CLIENT_SECRET");
 
+// Traffic is tagged so Microsoft can attribute these calls to this tool when it
+// applies throttling limits.
+const CLIENT_TAG = "TC-MIGRATE/1.0";
+const RETRY_STATUS = [429, 503, 504];
+const MAX_ATTEMPTS = 4;
+
+function tagged(headers) {
+  return { "X-ClientService-ClientTag": CLIENT_TAG, ...(headers || {}) };
+}
+
+function retryDelay(res, attempt) {
+  const after = Number(res.headers.get("Retry-After"));
+  if (Number.isFinite(after) && after > 0) return Math.min(after * 1000, 30000);
+  return Math.min(500 * 2 ** attempt, 15000);
+}
+
+// Graph throttles with 429/503/504 and a Retry-After header. Every call goes
+// through here so a throttled copy waits and retries instead of failing the task.
+async function request(url, init) {
+  const options = { ...(init || {}), headers: tagged(init?.headers) };
+  let attempt = 0;
+  for (;;) {
+    const res = await fetch(url, options);
+    if (!RETRY_STATUS.includes(res.status) || attempt >= MAX_ATTEMPTS - 1) return res;
+    await new Promise((resolve) => setTimeout(resolve, retryDelay(res, attempt)));
+    attempt++;
+  }
+}
+
 export async function getAccessToken(tenantId, clientId, clientSecret) {
   const url = `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
   const body = new URLSearchParams({
@@ -21,7 +50,7 @@ export async function getAccessToken(tenantId, clientId, clientSecret) {
 }
 
 export async function graphGet(token, path) {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!res.ok) {
@@ -32,7 +61,7 @@ export async function graphGet(token, path) {
 }
 
 export async function graphGetBeta(token, path) {
-  const res = await fetch(`https://graph.microsoft.com/beta${path}`, {
+  const res = await request(`https://graph.microsoft.com/beta${path}`, {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!res.ok) {
@@ -48,7 +77,7 @@ export async function graphGetAll(token, urlOrPath) {
   let url = urlOrPath.startsWith("http") ? urlOrPath : `https://graph.microsoft.com/v1.0${urlOrPath}`;
   const allValues = [];
   while (url) {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await request(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`Graph paginated fetch failed ${res.status}: ${err}`);
@@ -61,7 +90,7 @@ export async function graphGetAll(token, urlOrPath) {
 }
 
 export async function graphPatch(token, path, body) {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(body)
@@ -77,7 +106,7 @@ export async function graphPost(token, path, body, opts) {
   const o = opts || {};
   const headers = { Authorization: `Bearer ${token}` };
   if (!o.binary) headers["Content-Type"] = o.contentType || "application/json";
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     method: "POST",
     headers,
     body: o.binary ? body : JSON.stringify(body),
@@ -93,7 +122,7 @@ export async function graphPost(token, path, body, opts) {
 
 // POST with no request body — for Graph actions such as /domains/{id}/verify.
 export async function graphPostAction(token, path) {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(60000)
@@ -106,7 +135,7 @@ export async function graphPostAction(token, path) {
 }
 
 export async function graphPut(token, path, body, contentType) {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType || "application/json" },
     body,
@@ -120,7 +149,7 @@ export async function graphPut(token, path, body, contentType) {
 }
 
 export async function graphGetBytes(token, path) {
-  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+  const res = await request(`https://graph.microsoft.com/v1.0${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(120000)
   });

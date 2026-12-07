@@ -689,9 +689,10 @@ async function copyLists({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
   return { listsCopied, columnsCopied, itemsFailed };
 }
 
-async function copyDrive({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
+async function copyDrive({ srcToken, tgtToken, sourceId, targetSiteId, log, incrementalFrom }) {
   let filesCopied = 0;
   let foldersCreated = 0;
+  let skipped = 0;
   let failed = 0;
   let bytes = 0;
 
@@ -708,7 +709,7 @@ async function copyDrive({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
     try {
       const data = await graphGet(
         srcToken,
-        `${childrenUrl(sourceId, path)}?$select=id,name,folder,file,size&$top=100`,
+        `${childrenUrl(sourceId, path)}?$select=id,name,folder,file,size,lastModifiedDateTime&$top=100`,
       );
       children = data.value || [];
     } catch (e) {
@@ -735,6 +736,12 @@ async function copyDrive({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
         continue;
       }
       if (!child.file) continue;
+      // Copy if newer: an incremental run only re-copies files whose modified date
+      // moved since the previous run. Deletions and permission-only changes do not sync.
+      if (incrementalFrom && child.lastModifiedDateTime && child.lastModifiedDateTime <= incrementalFrom) {
+        skipped++;
+        continue;
+      }
       try {
         const buffer = await graphGetBytes(srcToken, contentUrl(sourceId, childPath));
         await graphPut(
@@ -755,10 +762,10 @@ async function copyDrive({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
   await walk("", 0);
   pushLog(log, {
     step: "documents",
-    result: `${filesCopied} file(s) and ${foldersCreated} folder(s) copied (${Math.round(bytes / 1024 / 1024)} MB)`,
+    result: `${filesCopied} file(s) and ${foldersCreated} folder(s) copied (${Math.round(bytes / 1024 / 1024)} MB)${skipped ? `, ${skipped} unchanged file(s) skipped` : ""}`,
     failed,
   });
-  return { filesCopied, foldersCreated, failed, bytes };
+  return { filesCopied, foldersCreated, skipped, failed, bytes };
 }
 
 async function copyPermissions({ srcToken, tgtToken, sourceId, targetSiteId, log }) {
@@ -797,7 +804,7 @@ async function copyPermissions({ srcToken, tgtToken, sourceId, targetSiteId, log
   return { copied, skipped };
 }
 
-export async function migrateSite({ srcToken, tgtToken, sourceId }) {
+export async function migrateSite({ srcToken, tgtToken, sourceId, incrementalFrom }) {
   const log = [];
   const { source, site, host } = await ensureTargetSite({ srcToken, tgtToken, sourceId });
 
@@ -817,7 +824,7 @@ export async function migrateSite({ srcToken, tgtToken, sourceId }) {
   pushLog(log, { step: "site", result: "target site ready", webUrl: site.webUrl });
 
   const lists = await copyLists({ srcToken, tgtToken, sourceId, targetSiteId: site.id, log });
-  const drive = await copyDrive({ srcToken, tgtToken, sourceId, targetSiteId: site.id, log });
+  const drive = await copyDrive({ srcToken, tgtToken, sourceId, targetSiteId: site.id, log, incrementalFrom });
   const permissions = await copyPermissions({ srcToken, tgtToken, sourceId, targetSiteId: site.id, log });
 
   pushLog(log, {
@@ -1238,7 +1245,7 @@ export async function assessWorkload({ srcToken, tgtToken, workload }) {
       ok: false,
       detail: "Graph copies the current version of each file only.",
       recommendation:
-        "Use the SharePoint Migration API (SPO) or ShareGate/Migration Manager for version history, taxonomy terms and full permission inheritance.",
+        "Use the SharePoint Migration API (SPO) or a migration tool with CSOM access for version history, taxonomy terms and full permission inheritance.",
     });
   }
   if (workload === "exchange_mailbox") {
