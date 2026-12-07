@@ -7,6 +7,7 @@ import {
   readConsent,
   signState,
   REQUIRED_PERMISSIONS,
+  PERMISSION_AREAS,
 } from '../../shared/tenantAuth.ts';
 
 const APP_URL = 'https://tenant-central-legacy.base44.app';
@@ -111,14 +112,16 @@ export default async function (req: Request): Promise<Response> {
           sides[side] = { side, tenant_name: tenant_name || '', status: 'unconfigured' };
           continue;
         }
-        const [consent, permissions] = await Promise.all([
+        const [consent, permissions, creds] = await Promise.all([
           readConsent(base44, azure_tenant_id),
           checkPermissions(base44, azure_tenant_id),
+          getTenantCreds(base44, azure_tenant_id),
         ]);
         sides[side] = {
           side,
           tenant_name: tenant_name || '',
           azure_tenant_id,
+          client_id: creds.clientId || '',
           consented_at: consent?.consented_at || '',
           consented_by: consent?.consented_by || '',
           tenant_returned: consent?.tenant_returned || '',
@@ -126,7 +129,12 @@ export default async function (req: Request): Promise<Response> {
           permissions,
         };
       }
-      return Response.json({ sides, redirect_uri: REDIRECT_URI, required: REQUIRED_PERMISSIONS });
+      return Response.json({
+        sides,
+        redirect_uri: REDIRECT_URI,
+        required: REQUIRED_PERMISSIONS,
+        areas: PERMISSION_AREAS,
+      });
     }
 
     return Response.json({ error: `Unknown action: ${action}` }, { status: 400 });

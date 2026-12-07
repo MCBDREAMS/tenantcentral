@@ -51,7 +51,7 @@ function respond(payload, params) {
   if (!payload?.popup) return back(payload?.return_to, params);
   const ok = params.tenant_auth === 'ok';
   const message = ok
-    ? 'Admin consent granted for this tenant.'
+    ? 'Consent recorded. The permission status in the app now shows which application permissions are actually granted.'
     : params.tenant_auth === 'partial'
       ? `${params.missing || 'Some'} application permission(s) are still missing on the app registration.`
       : params.message || 'Admin consent was not granted for this tenant.';

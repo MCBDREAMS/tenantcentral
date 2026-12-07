@@ -3,6 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ShieldCheck, LogIn, Loader2, RefreshCw, CheckCircle2, AlertCircle, Copy, Check } from "lucide-react";
+import MissingPermissionsFix from "@/components/migration/MissingPermissionsFix";
 
 const STATUS = {
   granted: { label: "Permissions granted", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
@@ -24,6 +25,8 @@ export default function TenantConsentPanel({ project, onChanged }) {
   const [checking, setChecking] = useState(true);
   const [awaiting, setAwaiting] = useState("");
   const popupRef = useRef(null);
+  const [required, setRequired] = useState([]);
+  const [areas, setAreas] = useState({});
 
   // Show the result of a consent round-trip, then clean the query string.
   useEffect(() => {
@@ -36,7 +39,7 @@ export default function TenantConsentPanel({ project, onChanged }) {
       ok: outcome === "ok",
       text:
         outcome === "ok"
-          ? "Admin consent granted — the migration engine can now use this tenant's permissions."
+          ? "Admin consent recorded — the badges below show which application permissions are now granted."
           : outcome === "partial"
             ? `Consent recorded, but ${missing || "some"} application permission(s) are still missing on the app registration.`
             : message || "Admin consent failed.",
@@ -57,6 +60,8 @@ export default function TenantConsentPanel({ project, onChanged }) {
       if (res.data?.error) throw new Error(res.data.error);
       setSides(res.data?.sides || {});
       setRedirectUri(res.data?.redirect_uri || "");
+      setRequired(res.data?.required || []);
+      setAreas(res.data?.areas || {});
       setError("");
     } catch (e) {
       setError(e.response?.data?.error || e.message || "Could not read the tenant permission status.");
@@ -233,7 +238,13 @@ export default function TenantConsentPanel({ project, onChanged }) {
                   <p className="text-sm font-medium text-slate-800 truncate">{name}</p>
                 </div>
                 <Badge variant="outline" className={`${meta.className} text-[11px] shrink-0`}>
-                  {checking ? "Checking permissions…" : error && !state.status ? "Status unavailable" : meta.label}
+                  {checking
+                    ? "Checking permissions…"
+                    : error && !state.status
+                      ? "Status unavailable"
+                      : state.status === "incomplete"
+                        ? `Consent granted · ${state.permissions?.granted?.length || 0} of ${required.length || "?"} permissions`
+                        : meta.label}
                 </Badge>
               </div>
 
@@ -249,16 +260,21 @@ export default function TenantConsentPanel({ project, onChanged }) {
                   <p className="text-[11px] font-medium text-amber-700 mb-1">
                     Missing application permissions
                   </p>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="space-y-1">
                     {missing.map((permission) => (
-                      <span
-                        key={permission}
-                        className="text-[10px] bg-amber-50 border border-amber-200 text-amber-800 rounded px-1.5 py-0.5"
-                      >
-                        {permission}
-                      </span>
+                      <div key={permission} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <code className="text-[10px] bg-amber-50 border border-amber-200 text-amber-800 rounded px-1.5 py-0.5">
+                          {permission}
+                        </code>
+                        {areas[permission] && <span className="text-[10px] text-slate-500">{areas[permission]}</span>}
+                      </div>
                     ))}
                   </div>
+                  <p className="text-[10px] text-slate-500 mt-1.5">
+                    Consent only covers permissions the app registration already declares. Add them below, then grant
+                    consent again.
+                  </p>
+                  <MissingPermissionsFix clientId={state.client_id} missing={missing} />
                 </div>
               )}
 

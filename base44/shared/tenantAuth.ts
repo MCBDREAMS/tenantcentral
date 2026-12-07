@@ -27,7 +27,6 @@ export const REQUIRED_PERMISSIONS = [
   "Team.Create",
   "TeamSettings.ReadWrite.All",
   "ChannelMessage.Read.All",
-  "ChannelMessage.Send",
   "Teamwork.Migrate.All",
   "Reports.Read.All",
 ];
@@ -45,7 +44,6 @@ export const PERMISSION_AREAS = {
   "Team.Create": "Teams creation",
   "TeamSettings.ReadWrite.All": "Teams settings",
   "ChannelMessage.Read.All": "Teams message history",
-  "ChannelMessage.Send": "Teams message import",
   "Teamwork.Migrate.All": "Teams migration mode",
   "Reports.Read.All": "mailbox size report",
 };
