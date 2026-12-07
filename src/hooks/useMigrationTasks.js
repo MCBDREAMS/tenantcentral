@@ -29,7 +29,19 @@ export default function useMigrationTasks(projectId, workload, search) {
     client.invalidateQueries({ queryKey: ['migration-items', projectId, workload] }),
     client.invalidateQueries({ queryKey: ['migration-summary', projectId, workload] }),
   ]);
-  return { tasks: list.data?.pages.flatMap((page) => page.items || []) || [], stats, refresh,
+  // Loads every task matching the current scope/search, not just the visible page,
+  // so "Select all" covers items the user has not scrolled to yet.
+  const fetchAll = async () => {
+    const items = [];
+    let cursor;
+    do {
+      const page = await base44.entities.MigrationTask.filter(query, { sort: '-created_date', limit: 200, ...(cursor ? { cursor } : {}) });
+      items.push(...(page.items || []));
+      cursor = page.has_more ? page.next_cursor : undefined;
+    } while (cursor);
+    return items;
+  };
+  return { tasks: list.data?.pages.flatMap((page) => page.items || []) || [], stats, refresh, fetchAll,
     loading: list.isPending || (term !== search.trim()), error: list.error || summary.error,
     hasMore: list.hasNextPage, loadMore: list.fetchNextPage, loadingMore: list.isFetchingNextPage };
 }

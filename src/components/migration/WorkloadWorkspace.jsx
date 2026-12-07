@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import PageHeader from "@/components/shared/PageHeader";
 import ProjectBar from "@/components/migration/ProjectBar";
 import TaskTable from "@/components/migration/TaskTable";
+import SelectionToolbar from "@/components/migration/SelectionToolbar";
 import PowerShellPanel from "@/components/migration/PowerShellPanel";
 import TenantConsentPanel from "@/components/migration/TenantConsentPanel";
 import WorkloadControls from "@/components/migration/WorkloadControls";
@@ -42,6 +43,19 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
   const toggleAll = () => setSelected((current) => allSelected
     ? current.filter((item) => !selectable.some((task) => task.id === item.id))
     : [...current, ...selectable.filter((task) => !current.some((item) => item.id === task.id))]);
+
+  // Selects every item in the workload (or every search match), not just the loaded page.
+  const selectAll = async () => {
+    setOperation("select"); setError(""); setMessage("");
+    try {
+      const all = await data.fetchAll();
+      const items = all.filter((task) => task.status !== "in_progress");
+      setSelected(items);
+      setMessage(`${items.length} item(s) selected${search.trim() ? " matching your search" : ""}.`);
+    } catch (e) { setError(e.response?.data?.error || e.message); }
+    finally { setOperation(""); }
+  };
+  const clearSelection = () => { setSelected([]); setMessage(""); };
 
   const perform = (action, queue) => { setMessage(""); setError(""); execution.execute(action, queue); };
   const discover = async () => {
@@ -140,6 +154,14 @@ export default function WorkloadWorkspace({ workload, title, subtitle, icon, not
             <h2 className="text-sm font-semibold text-foreground">Migration tasks</h2>
             <span className="text-xs text-muted-foreground">{tasks.length} shown · {stats.total} total</span>
           </div>
+          <SelectionToolbar
+            selectedCount={selectedTasks.length}
+            total={stats.total}
+            filtering={!!search.trim()}
+            busy={busy}
+            onSelectAll={selectAll}
+            onClear={clearSelection}
+          />
           <TaskTable tasks={tasks} loading={data.loading} emptyMessage={search ? "No items match this search." : "No items discovered yet. Use Discover from source."}
             selected={selected.map((task) => task.id)} onToggle={toggle} onToggleAll={toggleAll} allSelected={allSelected}
             busy={busy} onStart={(task) => setStartTasks([task])} onDryRun={(task) => perform("dry_run", [task])} />

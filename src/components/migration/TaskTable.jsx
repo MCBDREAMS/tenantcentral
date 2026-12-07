@@ -39,6 +39,8 @@ export default function TaskTable({ tasks = [], emptyMessage = "No migration tas
   const [expanded, setExpanded] = useState(null);
   const actionable = !!onStart && !!onDryRun;
   const columns = 6 + (onToggle ? 1 : 0) + (actionable ? 1 : 0);
+  const loadedSelected = tasks.filter((task) => selected.includes(task.id) && task.status !== "in_progress").length;
+  const headerChecked = allSelected ? true : loadedSelected ? "indeterminate" : false;
 
   if (loading) return <p role="status" className="p-6 text-sm text-muted-foreground">Loading migration tasks…</p>;
   if (!tasks.length) {
@@ -55,7 +57,7 @@ export default function TaskTable({ tasks = [], emptyMessage = "No migration tas
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              {onToggle && <th className="px-3 py-2.5 w-10"><Checkbox aria-label="Select loaded tasks" checked={allSelected} disabled={!!busy} onCheckedChange={onToggleAll} /></th>}
+              {onToggle && <th className="px-3 py-2.5 w-10"><Checkbox aria-label="Select all loaded items" title="Select all loaded items" checked={headerChecked} disabled={!!busy} onCheckedChange={onToggleAll} /></th>}
               {["", "Item", ...(actionable ? ["Actions"] : []), "Status", "Progress", "Failed", "Last sync"].map((h) => (
                 <th
                   key={h}
