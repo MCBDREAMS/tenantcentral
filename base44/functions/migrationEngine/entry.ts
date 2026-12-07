@@ -69,6 +69,37 @@ async function runWorkload({ workload, task, srcToken, tgtToken, domain, increme
   }
 }
 
+// Discovery results are written as pending tasks so every device and every
+// administrator sees the same discovered items, not just the browser that ran it.
+async function persistDiscovered(base44, project, workload, items) {
+  const existing = await base44.entities.MigrationTask.filter({
+    project_id: project.id,
+    workload,
+  });
+  const seen = new Set(existing.map((task) => task.source_id));
+  const fresh = [];
+  for (const item of items) {
+    const sourceId = String(item?.source_id || '').trim();
+    if (!sourceId || seen.has(sourceId)) continue;
+    seen.add(sourceId);
+    fresh.push({
+      project_id: project.id,
+      project_name: project.name,
+      workload,
+      item_name: item.name || item.identifier || sourceId,
+      identifier: item.identifier || '',
+      source_id: sourceId,
+      detail: item.detail || '',
+      status: 'pending',
+      mode: project.mode || 'full',
+    });
+  }
+  for (let index = 0; index < fresh.length; index += 100) {
+    await base44.entities.MigrationTask.bulkCreate(fresh.slice(index, index + 100));
+  }
+  return fresh.length;
+}
+
 export default async function (req: Request): Promise<Response> {
   try {
     const base44 = createClientFromRequest(req);
@@ -129,7 +160,8 @@ export default async function (req: Request): Promise<Response> {
     // ── Discovery ────────────────────────────────────────────────────────────
     if (action === 'discover') {
       const items = await discover(srcToken);
-      return Response.json({ success: true, workload, items });
+      const created = await persistDiscovered(base44, project, workload, items);
+      return Response.json({ success: true, workload, items, created });
     }
 
     // ── Run / incremental sync ───────────────────────────────────────────────

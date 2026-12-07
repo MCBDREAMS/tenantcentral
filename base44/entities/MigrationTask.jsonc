@@ -34,6 +34,10 @@
       "type": "string",
       "description": "UPN, mailbox address or site URL"
     },
+    "detail": {
+      "type": "string",
+      "description": "Discovery detail shown in the workload list (size, member count, site storage)"
+    },
     "source_id": {
       "type": "string",
       "description": "Object id of the item in the source tenant"

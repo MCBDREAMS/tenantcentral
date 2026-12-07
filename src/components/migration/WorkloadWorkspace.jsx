@@ -34,16 +34,32 @@ export default function WorkloadWorkspace({
   const [search, setSearch] = useState("");
   const [forceBatch, setForceBatch] = useState(false);
 
-  const loadTasks = async () => {
+  // The task records are the single source of truth: discovered items, their
+  // status and their detail all come back from the project, so another device
+  // shows exactly the same workspace.
+  const loadTasks = async (resetSelection = false) => {
     if (!projectId) {
       setTasks([]);
+      setItems([]);
       return;
     }
     const page = await base44.entities.MigrationTask.filter(
       { project_id: projectId, workload },
-      { sort: "-created_date", limit: 100 },
+      { sort: "-created_date", limit: 200 },
     );
-    setTasks(page.items || []);
+    const list = page.items || [];
+    setTasks(list);
+    setItems(
+      list.map((t) => ({
+        source_id: t.source_id,
+        name: t.item_name,
+        identifier: t.identifier,
+        detail: t.detail || "",
+      })),
+    );
+    if (resetSelection) {
+      setSelected(list.filter((t) => t.status === "pending" || t.status === "failed").map((t) => t.source_id));
+    }
   };
 
   useEffect(() => {
@@ -91,8 +107,7 @@ export default function WorkloadWorkspace({
       });
       if (res.data?.error) throw new Error(res.data.error);
       const list = res.data?.items || [];
-      setItems(list);
-      setSelected(list.map((i) => i.source_id));
+      await loadTasks(true);
       setMessage(`${list.length} item(s) discovered in the source tenant.`);
     } catch (e) {
       setError(e.message || "Discovery failed.");
